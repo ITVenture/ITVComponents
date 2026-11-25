@@ -174,6 +174,33 @@ namespace ITVComponents.Tests
             Assert.AreEqual(0, warnings);
         }
 
+        [TestMethod]
+        public void Strict_Reading_Rejects_Version_1_Without_Decrypting_It()
+        {
+            var data = Encoding.UTF8.GetBytes("token");
+            var legacy = LegacyBlob(data, Passphrase);
+            var legacyWarnings = 0;
+            using (LogEnvironment.SetTemporaryLogHook((debug, text, severity, context) =>
+                   {
+                       if (text.Contains("was read in the legacy format"))
+                       {
+                           legacyWarnings++;
+                       }
+                   }))
+            {
+                var ex = Assert.ThrowsExactly<CryptographicException>(() => AesEncryptor.Decrypt(legacy, Passphrase, false));
+                StringAssert.Contains(ex.Message, "legacy format");
+                Assert.ThrowsExactly<CryptographicException>(() => AesEncryptor.Decrypt(legacy, Encoding.UTF32.GetString(Passphrase), false));
+            }
+
+            Assert.AreEqual(0, legacyWarnings, "a rejected value is never decrypted, so the legacy reader does not run");
+
+            CollectionAssert.AreEqual(data, AesEncryptor.Decrypt(AesEncryptor.Encrypt(data, Passphrase), Passphrase, false), "version 2, passphrase");
+            CollectionAssert.AreEqual(data, AesEncryptor.Decrypt(AesEncryptor.EncryptWithKey(data, Key), Key, false), "version 2, key");
+            CollectionAssert.AreEqual(data, AesEncryptor.Decrypt(legacy, Passphrase, true), "explicitly allowed");
+            CollectionAssert.AreEqual(data, AesEncryptor.Decrypt(legacy, Passphrase), "the default still reads version 1 (persisted data)");
+        }
+
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static void ReadLegacyBlob(byte[] blob) => AesEncryptor.Decrypt(blob, Passphrase);
 

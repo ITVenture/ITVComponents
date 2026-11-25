@@ -238,6 +238,42 @@ namespace ITVComponents.Security
         }
 
         /// <summary>
+        /// Decrypts the given blob; with <paramref name="allowLegacy"/> false a value in the legacy AES format is rejected
+        /// without decrypting it - for values from outside such as tokens in a request (see
+        /// <see cref="AesEncryptor.Decrypt(byte[],byte[],bool)"/>).
+        /// </summary>
+        /// <param name="input">the encrypted value</param>
+        /// <param name="allowLegacy">whether the legacy format is still read</param>
+        /// <returns>the decrypted blob</returns>
+        public static byte[] Decrypt(this byte[] input, bool allowLegacy)
+        {
+            if (!useAes)
+            {
+                throw new InvalidOperationException("Only available for AES encryption");
+            }
+
+            return AesEncryptor.Decrypt(input, entropy, allowLegacy);
+        }
+
+        /// <summary>
+        /// Decrypts the given blob with a password; with <paramref name="allowLegacy"/> false a value in the legacy AES
+        /// format is rejected without decrypting it.
+        /// </summary>
+        /// <param name="input">the encrypted value</param>
+        /// <param name="password">the password used for encryption</param>
+        /// <param name="allowLegacy">whether the legacy format is still read</param>
+        /// <returns>the decrypted blob</returns>
+        public static byte[] Decrypt(this byte[] input, string password, bool allowLegacy)
+        {
+            if (!useAes)
+            {
+                throw new InvalidOperationException("Only available for AES encryption");
+            }
+
+            return AesEncryptor.Decrypt(input, password, allowLegacy);
+        }
+
+        /// <summary>
         /// Checks whether the encryption environment was initialized
         /// </summary>
         private static void CheckInitialized()

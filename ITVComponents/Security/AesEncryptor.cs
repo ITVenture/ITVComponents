@@ -25,6 +25,11 @@ namespace ITVComponents.Security
     /// <see cref="IsLegacyFormat(string)"/>. Every failed decryption - wrong key or modified data, either version - is
     /// the same <see cref="CryptographicException"/>.
     /// </para>
+    /// <para>
+    /// Reading version 1 stays the default for blobs, strings and streams, because those are mostly persisted data. Values
+    /// that come from outside and live only briefly (tokens in a request) use <see cref="Decrypt(byte[],byte[],bool)"/>
+    /// with <c>allowLegacy: false</c>.
+    /// </para>
     /// </remarks>
     public static class AesEncryptor
     {
@@ -81,9 +86,34 @@ namespace ITVComponents.Security
         }
 
         /// <summary>
+        /// Decrypts an AES encrypted blob using the specified password; with <paramref name="allowLegacy"/> false a value
+        /// in format version 1 is rejected without decrypting it (see <see cref="Decrypt(byte[],byte[],bool)"/>).
+        /// </summary>
+        public static byte[] Decrypt(byte[] input, string password, bool allowLegacy)
+        {
+            return Decrypt(input, ToEntropy(password), allowLegacy);
+        }
+
+        /// <summary>
         /// Decrypts an AES encrypted blob. Reads both versions, whether written with a passphrase or with a key.
         /// </summary>
         public static byte[] Decrypt(byte[] input, byte[] entropy)
+        {
+            return Decrypt(input, entropy, true);
+        }
+
+        /// <summary>
+        /// Decrypts an AES encrypted blob, whether written with a passphrase or with a key.
+        /// </summary>
+        /// <param name="input">the encrypted blob</param>
+        /// <param name="entropy">the passphrase (as bytes) or the key</param>
+        /// <param name="allowLegacy">
+        /// whether format version 1 is still read. True for persisted data (database, file system) - it was written in
+        /// version 1 and has to stay readable until it is encrypted again. False for values that come from outside and are
+        /// only valid for a short time, e.g. a token from a request: version 1 has no authentication, and decrypting such
+        /// a value on demand would give an attacker a padding oracle. A rejected value is not decrypted at all.
+        /// </param>
+        public static byte[] Decrypt(byte[] input, byte[] entropy, bool allowLegacy)
         {
             if (input == null)
             {
@@ -93,6 +123,13 @@ namespace ITVComponents.Security
             if (input.Length != 0 && input[0] == AesFormatV2.Marker)
             {
                 return AesFormatV2.DecryptBlob(input, entropy);
+            }
+
+            if (!allowLegacy)
+            {
+                // The format is visible to anybody holding the value (first byte), so naming it reveals nothing - and it
+                // tells an integrator why a value that was cached somewhere stopped working.
+                throw new CryptographicException("The value is in the legacy format, which is not accepted here. It has to be created anew.");
             }
 
             try

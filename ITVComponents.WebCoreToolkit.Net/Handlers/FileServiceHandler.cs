@@ -275,7 +275,21 @@ namespace ITVComponents.WebCoreToolkit.Net.Handlers
                 fileToken = fileToken.Substring(0, forceRefreshIndicator);
             }
 
-            var token = fileToken.DecompressToken<DownloadToken>();
+            DownloadToken token;
+            try
+            {
+                token = fileToken.DecompressToken<DownloadToken>();
+            }
+            catch (Exception ex)
+            {
+                // Legacy-format, modified, cut-off or otherwise unreadable tokens all get the same answer. The referer
+                // names the page that still holds the link (e.g. rendered before an update, or a cached token).
+                var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(FileServiceHandler).FullName);
+                logger.LogWarning(ex, "A file token for {Path} could not be read and was rejected (Referer: {Referer}). File tokens have to be created anew; tokens in the legacy AES format are not accepted.",
+                    context.Request.Path.Value, context.Request.Headers.Referer.ToString());
+                return Results.NotFound();
+            }
+
             var fileServiceHandler = context.RequestServices.GetRequiredService<IFileServiceHandler>();
             var hasAsset = !string.IsNullOrEmpty(token.AssetKey);
 

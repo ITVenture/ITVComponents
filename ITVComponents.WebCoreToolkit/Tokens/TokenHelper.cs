@@ -40,7 +40,18 @@ namespace ITVComponents.WebCoreToolkit.Tokens
             return $"{(encrypt?"c.":"")}{Convert.ToBase64String(ret)}";
         }
 
-        public static T DecompressToken<T>(this string compressedToken, string password = null, bool preserveObjectReferences = false)
+        /// <summary>
+        /// Reads a token written by <see cref="CompressToken{T}"/>.
+        /// </summary>
+        /// <param name="compressedToken">the token</param>
+        /// <param name="password">the password it was encrypted with; null for the default of <see cref="PasswordSecurity"/></param>
+        /// <param name="preserveObjectReferences">whether the token was written with object references</param>
+        /// <param name="allowLegacy">
+        /// whether an encrypted token in the legacy AES format is still read. Off by default: tokens normally come from a
+        /// request and are created on the fly, and the legacy format has no authentication (padding oracle). Turn it on
+        /// only for tokens that were stored before the format change and cannot be created anew.
+        /// </param>
+        public static T DecompressToken<T>(this string compressedToken, string password = null, bool preserveObjectReferences = false, bool allowLegacy = false)
         {
             var encrypted = compressedToken.StartsWith("c.");
             var str = encrypted ? compressedToken.Substring(2) : compressedToken;
@@ -51,11 +62,11 @@ namespace ITVComponents.WebCoreToolkit.Tokens
             {
                 if (!string.IsNullOrEmpty(password))
                 {
-                    rawDoc = rawDoc.Decrypt(password);
+                    rawDoc = rawDoc.Decrypt(password, allowLegacy);
                 }
                 else
                 {
-                    rawDoc = rawDoc.Decrypt();
+                    rawDoc = rawDoc.Decrypt(allowLegacy);
                 }
             }
 
