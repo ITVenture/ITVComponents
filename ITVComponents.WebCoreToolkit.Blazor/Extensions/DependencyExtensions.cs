@@ -7,8 +7,10 @@ using ITVComponents.WebCoreToolkit.Blazor.Routing;
 using ITVComponents.WebCoreToolkit.Routing;
 using ITVComponents.WebCoreToolkit.Blazor.Security;
 using ITVComponents.WebCoreToolkit.Security;
+using ITVComponents.WebCoreToolkit.Security.UserScopes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.Extensions
 {
@@ -47,6 +49,22 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Extensions
         }
 
         /// <summary>
+        /// Registers the <see cref="ITenantSwitcher"/> a tenant picker builds on (the <c>TenantSwitcher</c>
+        /// component of the MudBlazor package, or a host's own markup via <see cref="ITenantSwitcher.BuildUrlFor"/>).
+        /// Scoped: per circuit, or per request outside one. Needs <see cref="AddBlazorContextUser"/> and
+        /// <see cref="AddBlazorPermissionScope"/>; in path mode a switch is a navigation, which is what
+        /// replaces <c>POST /SwitchTenant</c> there.
+        /// </summary>
+        /// <param name="services">the service collection to register into</param>
+        /// <returns>the service collection for chaining</returns>
+        public static IServiceCollection AddTenantSwitcher(this IServiceCollection services)
+        {
+            services.AddHttpContextAccessor();
+            services.AddScoped<ITenantSwitcher, DefaultTenantSwitcher>();
+            return services;
+        }
+
+        /// <summary>
         /// Registers the circuit-scoped <see cref="BlazorContextUserProvider"/> as the host-neutral
         /// <see cref="IContextUserProvider"/> for a Blazor host. Place a single
         /// <c>&lt;ContextUserInitializer /&gt;</c> near the application root so the synchronous
@@ -78,6 +96,15 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Extensions
         /// and validated against the user's eligible scopes by the shared resolution engine. Requires
         /// <see cref="AddBlazorContextUser"/> (the scope resolves the ambient user/route via
         /// <see cref="IContextUserProvider"/>).
+        /// <para>
+        /// Replaces any <see cref="IPermissionScope"/> registered before - in particular the one from
+        /// <c>UseCookiePermissionScope</c> - instead of quietly stacking on top of it, like
+        /// <see cref="AddBlazorContextUser"/> deliberately wins over the HTTP default. In a host running MVC and
+        /// Blazor side by side this strategy serves both: a full MVC request is a DI scope of its own, so it
+        /// resolves its tenant from the URL exactly like a tab does. A strategy registered AFTER this call
+        /// still wins; the startup log (<see cref="PermissionScopeRegistrationReport"/>) names the active one
+        /// and warns about duplicates.
+        /// </para>
         /// </summary>
         /// <param name="services">the service collection to register into</param>
         /// <param name="options">configures the scoped-permission-scope options</param>
@@ -85,6 +112,8 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Extensions
         public static IServiceCollection AddBlazorPermissionScope(this IServiceCollection services, Action<ScopedPermissionScopeOptions> options)
         {
             services.AddHttpContextAccessor();
+            PermissionScopeRegistrationReport.Register(services);
+            services.RemoveAll<IPermissionScope>();
             return services.Configure(options)
                 .AddScoped<IPermissionScope, ScopedPermissionScope>();
         }
@@ -93,7 +122,9 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Extensions
         /// Registers the <see cref="TenantPathPrefixMiddleware"/> in the request pipeline. Validates the
         /// first URL path segment against the authenticated user's eligible scopes (via
         /// <see cref="ISecurityRepository.GetEligibleScopes"/>): unknown/ineligible segments yield 404, the
-        /// root ("/") redirects to the user's default scope, auth and Blazor-internal paths pass through.
+        /// root ("/") redirects to the user's default scope (<see cref="ScopedPermissionScopeOptions.DefaultScopeExpression"/>,
+        /// checked against the eligible scopes; the first eligible one when it names none of them), auth and
+        /// Blazor-internal paths pass through.
         /// No-op when <see cref="ScopedPermissionScopeOptions.TenantSource"/> is not
         /// <see cref="TenantSource.PathSegment"/>. Place AFTER <c>UseAuthentication</c>/<c>UseAuthorization</c>
         /// and BEFORE <c>MapRazorComponents</c>.

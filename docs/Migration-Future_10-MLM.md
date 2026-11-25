@@ -390,7 +390,7 @@ die `<TenantBaseHref />` einbindet, läuft in beiden Modi.
 
 | Request | Toolkit-Verhalten |
 |---|---|
-| `/` (angemeldet) | Redirect 302 → `/{first-eligible}/` |
+| `/` (angemeldet) | Redirect 302 → `/{default}/` (`DefaultScopeExpression`, geprüft gegen die berechtigten Mandanten; sonst der erste, §128.1) |
 | `/Kunde42/...` (eligible) | `PathBase=/Kunde42`, `Path=/...`, `<base href="/Kunde42/" />` |
 | `/EvilCorp/...` (nicht eligible, oder existiert nicht) | **404** (kein Info-Leak) |
 | `/` oder beliebig (User hat 0 eligible Scopes) | **403** |
@@ -400,11 +400,11 @@ die `<TenantBaseHref />` einbindet, läuft in beiden Modi.
 Die Skip-Liste (`AuthPathExclusions`) ist konfigurierbar — Standardwerte decken die üblichen
 ASP.NET-Identity-Endpunkte ab; Hosts können eigene Callback-Pfade ergänzen.
 
-**Tenant-Picker** (im Host):
+**Tenant-Picker:** `services.AddTenantSwitcher()` und die Komponente `<TenantSwitcher />` aus dem MudBlazor-Paket
+(§128.4). Wer selbst baut, nimmt `ITenantSwitcher.BuildUrlFor(tenant)`: Das ersetzt den Mandanten in der Adresse,
+statt ihn voranzustellen, und behält Kultur, Asset, Query und Fragment.
 
-```csharp
-navigationManager.NavigateTo($"/{selected}/", forceLoad: true);
-```
+**Mischbetrieb MVC + Blazor:** §128.3.
 
 **Was bleibt:** `<TenantUrlGuard />` (fängt absolute Links wie `NavigateTo("/users")` ab und biegt sie
 unter den aktuellen Tenant-Pfad um), `<ContextUserInitializer />` (Principal-Seed). Der
@@ -5687,6 +5687,7 @@ Server und PostgreSQL dabei verschieden. Die Prüfung bleibt im Handler.
 
 | # | Was | Aktion |
 |---|---|---|
+| 128 | **Pfad-Modus: Default-Mandant, Mischbetrieb MVC + Blazor, Mandantenwechsler** | Kein Schema-Change. **Verhaltensänderung:** `/` leitet auf die `DefaultScopeExpression` um; `AddBlazorPermissionScope` ersetzt einen vorher registrierten `IPermissionScope`; `{tenant:permissionScope}`-Routen matchen im Pfad-Modus nicht mehr; `POST /SwitchTenant` antwortet im Pfad-Modus 409. Neu: `UnknownSegmentHandling`, `ITenantSwitcher`/`AddTenantSwitcher`, Komponente `TenantSwitcher` (§128). |
 | 127 | **Mandantenschlüssel mit dem Anwendungsschlüssel geschützt** | **Schema-Change (manuelles SQL, VOR dem Update):** `Tenants.TenantPassword` auf 512 Zeichen (§127.1). Alle Prozesse brauchen denselben `PasswordSecurity`-Schlüssel, mehrere Server nur im AES-Modus. Eigener Code: `TenantKeys.KeyBytes`/`Unprotect`/`CreateProtected` statt direktem Spaltenzugriff (§127.2). Start-Umzug schützt Bestand. |
 | 126 | **`AesEncryptor`: Format Version 2 (AES-GCM, PBKDF2-SHA256 600k, Variante für Zufallsschlüssel)** | Kein Schema-Change. Version 1 wird weiter gelesen, geschrieben wird Version 2. **Ältere Prozesse lesen Version 2 nicht** — gemeinsam aktualisieren. Getrennter IV/Salt: IV 14 statt 16 Bytes, Salt länger (§126.1). Warnungen beim Lesen alter Werte nachgehen (§126.2). |
 | 125 | **JSON: `EnvelopePolymorphism` ersetzt `AssistedPolymorphism` (Laufzeittyp jeder offenen Stelle, auf jeder Ebene)** | Kein Schema-Change. **BREAKING (Datenformat):** `AssistedPolymorphism` entfällt, altes Format wird nicht gelesen. IPC-Prozesse gemeinsam aktualisieren; laufende Workflow-Instanzen vor dem Update abschliessen (§125.4). Eigene Task-Klassen: `CompleteObjectData`/`ApplyObjectData` entfallen (§125.8). |
@@ -10654,3 +10655,112 @@ und er versucht es beim nächsten Start wieder.
 `ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Test/TenantKeysTest.cs`: neuer Schlüssel geschützt und
 passend zur Spalte, `Protect` idempotent, ungeschützter Schlüssel mit einer Warnung lesbar, Start-Umzug schützt nur
 ungeschützte Schlüssel und ist idempotent.
+
+## 128. Pfad-Modus: Default-Mandant, Mischbetrieb MVC + Blazor, Mandantenwechsler — **kein Schema-Change, Verhaltensänderung**
+
+Aus den Archibald-Issues `docs/ISSUE-Archibald-TenantPathPrefix-RootRedirect-DefaultScope.md`,
+`…-PermissionScope-DoubleRegistration.md`, `…-TenantPathPrefix-MvcMixedHost.md` und `…-TenantSwitcher-Toolkit.md`.
+
+### 128.1 `/` leitet auf den Default-Mandanten um
+
+`UseTenantPathPrefix()` leitete `/` immer auf den ersten berechtigten Mandanten um. Neu fragt die Middleware die
+`ScopedPermissionScopeOptions.DefaultScopeExpression`, wie es die Doku schon versprach. Im Pfad-Modus ist das die
+einzige Stelle, an der die Expression überhaupt zum Zug kommt: Danach steht der Mandant in der URL.
+
+- Die Antwort gilt nur, wenn sie einer der berechtigten Mandanten ist (Gross-/Kleinschreibung egal, umgeleitet wird
+  auf die Schreibweise des Mandanten). Sonst geht es auf den ersten, mit einer Warnung im Log.
+- Wirft die Expression, steht ein Fehler im Log, und es geht auf den ersten. Dasselbe gilt jetzt auch in der
+  Scope-Auflösung (`ResolvingPermissionScope`), wo eine werfende Expression bisher die Anfrage scheitern liess.
+- Die Expression wird mit dem `IContextUserProvider` gefragt (`AddBlazorContextUser()`); ausserhalb eines Circuits
+  liefert er `HttpContext.User`. Ohne registrierten Provider geht es auf den ersten, mit Warnung. Die mitgelieferte
+  Vorgabe (`ScopedPermissionScopeOptions.FirstEligibleScope`) braucht keinen.
+
+### 128.2 Eine `IPermissionScope`-Strategie
+
+`UseCookiePermissionScope` und `AddBlazorPermissionScope` registrieren beide `IPermissionScope`, bisher gewann still
+die letzte Registrierung.
+
+- **`AddBlazorPermissionScope` ersetzt** einen vorher registrierten `IPermissionScope`, analog zu
+  `AddBlazorContextUser`. Eine Strategie, die **danach** registriert wird, gewinnt weiterhin.
+- **Beim Start** steht im Log, welche Strategie aktiv ist (`PermissionScopeRegistrationReport`, Information), bei
+  mehreren Registrierungen eine Warnung mit allen.
+- **Eine Abfrage pro Anfrage:** Die Middleware gibt die berechtigten Mandanten, die sie für die Prüfung des Segments
+  ohnehin liest, an die Scope-Auflösung derselben Anfrage weiter (`RequestEligibleScopes`, einmalig und nur für
+  dieselben Identitäten). `ScopedPermissionScope` fragt bei einem vollen MVC-Request also nicht ein zweites Mal.
+
+Im Mischbetrieb bedient `ScopedPermissionScope` beide Welten: Ein voller MVC-Request ist ein eigener DI-Scope und löst
+seinen Mandanten aus der URL auf, wie ein Tab. Zwei Tabs mit verschiedenen Mandanten bleiben damit auch in MVC getrennt.
+`UseCookiePermissionScope` und das Cookie `CurrentTenant` werden dann nicht mehr gebraucht.
+
+### 128.3 Mischbetrieb MVC + Blazor im Pfad-Modus
+
+Ein MVC-Host mit Mandanten-Routen kann die Blazor-AdminViews im Pfad-Modus betreiben:
+
+```csharp
+services.AddBlazorContextUser();
+services.AddBlazorPermissionScope(o =>
+{
+    o.RouteOverrideParam = "tenant";
+    o.TenantSource = TenantSource.PathSegment;
+    o.UnknownSegmentHandling = UnknownTenantSegmentHandling.PassThrough;   // NEU, siehe unten
+    o.DefaultScopeExpression = /* wie bisher in den Cookie-Optionen */;
+});
+services.AddTenantSwitcher();
+// UseCookiePermissionScope entfällt; UseTenantSwitch auf false
+```
+
+- **`UnknownSegmentHandling = PassThrough`:** Ein erstes Segment, das kein berechtigter Mandant ist, beantwortet die
+  Middleware nicht mehr mit 404, sondern lässt den Pfad stehen. `/swagger`, Controller-Routen ohne Mandant, Hubs und
+  Callbacks laufen damit ohne Pflege von `AuthPathExclusions`. Vorgabe bleibt `Reject` (reiner Blazor-Host).
+- **`{tenant:permissionScope}`-Routen matchen im Pfad-Modus nicht mehr**, sobald die Middleware die Anfrage geprüft hat
+  (`Global.TenantPathParameterItemKey`). Der Mandant ist dann schon aus dem Pfad genommen; was an seiner Stelle steht,
+  ist ein Seitenpfad oder ein fremder Mandant. Ein fremder Mandant endet so im 404 von MVC, gleich wie ein Mandant, den
+  es nicht gibt. Gilt nur für eingehende Anfragen, die Link-Erzeugung ist unverändert. **Für den Host:** Routen, die es
+  **nur** mit Mandant gibt (`[Route("/{tenant:permissionScope}/…")]`), brauchen die Variante ohne Mandant.
+- **`DefaultContextUserProvider.RouteData`** (also `IHttpContextUserProvider`) liefert den Mandanten jetzt auch im
+  Pfad-Modus: Das von der Middleware geprüfte Segment wird über eine Kopie der Routenwerte gelegt. Die Schlüssel liegen
+  neu im Kern: `Global.TenantSegmentItemKey` (`TenantPathPrefixMiddleware.TenantSegmentItemKey` bleibt, gleicher Wert)
+  und `Global.TenantPathParameterItemKey`.
+- **`POST /SwitchTenant`** antwortet im Pfad-Modus mit 409 und einer Warnung im Log, statt still ein Cookie zu setzen,
+  das niemand mehr liest. Der Wechsel ist dort eine Navigation (128.4).
+
+**Einschränkung:** Code, der den Mandanten über `GetRouteData()` direkt liest (ohne `IContextUserProvider`), sieht ihn
+im Pfad-Modus weiterhin nicht.
+
+### 128.4 Mandantenwechsler: `ITenantSwitcher` und Komponente `TenantSwitcher`
+
+- **`ISecurityRepository.GetRootTenants` im flachen Repository:** liefert die berechtigten Mandanten als Wurzeln ohne
+  Kinder, dieselbe Auswahl und Reihenfolge wie `GetEligibleScopes`. `GetChildTenants` ist dort leer. Eine Komponente
+  braucht damit keine Fallunterscheidung flach/Baum mehr.
+- **`ITenantSwitcher`** (`AddTenantSwitcher()`, Paket `ITVComponents.WebCoreToolkit.Blazor`, Implementierung
+  `DefaultTenantSwitcher`), das Gegenstück zu `ICultureSwitcher`: `CurrentTenant`, `GetRootsAsync`/`GetChildrenAsync`
+  (Baum stufenweise, die Rollen-Ids bleiben im Dienst), `BuildUrlFor(tenant)` (Mandant ersetzt statt vorangestellt;
+  Kultur, Asset, virtuelles Verzeichnis, Query und Fragment bleiben; Query-Modus setzt `?tenant=`),
+  `BuildStartUrlFor(tenant)`, `SwitchTo(tenant)` (voller Seitenladevorgang). Funktioniert ohne Circuit, dann aus dem
+  Request: Ein MVC-View kann damit eigene Links bauen.
+- **Komponente `TenantSwitcher`** (Paket `ITVComponents.WebCoreToolkit.Blazor.MudBlazor`, Namespace
+  `ITVComponents.WebCoreToolkit.Blazor.SharedComponents`): Chip mit dem aktuellen Mandanten, Menü mit `MudTreeView`.
+  Jeder Eintrag ist ein echter Link. Die Mandanten werden beim ersten Öffnen geladen. Parameter: `SearchThreshold`
+  (Suchfeld ab N Einträgen), `SwitchToStartPage`, `RenderPopoverProvider`, Texte (`Label`, `EmptyText`,
+  `SearchPlaceholder`) und Darstellung.
+- **Nur interaktiv.** Im MVC-Layout läuft sie als interaktive Insel:
+
+  ```cshtml
+  <base href="@baseHref" />   @* wie <TenantBaseHref />: Kultur + Asset + Mandant + "/" *@
+  …
+  <component type="typeof(TenantSwitcher)" render-mode="ServerPrerendered" param-RenderPopoverProvider="true" />
+  …
+  <script src="_framework/blazor.web.js"></script>
+  ```
+
+  Vorher prüfen: Der `<base href>` verändert relative URLs in allen Views (mit `~/`/`Url.Content` unkritisch), und das
+  CSS von MudBlazor muss sich mit dem Theme des Hosts vertragen. Jede MVC-Seite startet einen eigenen Circuit.
+
+### 128.5 Tests
+
+`ITVComponents.WebCoreToolkit.Tests`: `TenantPathPrefixMiddlewareTests` (Default-Redirect in allen Fällen, Weitergabe
+der berechtigten Mandanten, Markierung, `PassThrough`), `PermissionScopeMixedHostTests` (Ersetzen, Start-Log,
+einmalige Weitergabe), `TenantPathRequestDataTests` (`DefaultContextUserProvider`, Routen-Constraint),
+`TenantSwitcherTests` (Adressen in Pfad- und Query-Modus, Startseite, Baum, Fehler).
+`ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Test/ClientAppMachineAccessTest.cs`: flaches
+`GetRootTenants` gleich `GetEligibleScopes`, Maschinenzugang, keine Kinder.

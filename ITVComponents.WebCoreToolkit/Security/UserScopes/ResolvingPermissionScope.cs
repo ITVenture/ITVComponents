@@ -5,6 +5,7 @@ using ITVComponents.WebCoreToolkit.Models;
 using ITVComponents.WebCoreToolkit.Models.Comparers;
 using ITVComponents.WebCoreToolkit.Security.UserScopes.CookieModels;
 using ITVComponents.WebCoreToolkit.Security.UserScopes.Helpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Permission = ITVComponents.WebCoreToolkit.Security.UserScopes.CookieModels.Permission;
@@ -252,7 +253,18 @@ namespace ITVComponents.WebCoreToolkit.Security.UserScopes
                 if (string.IsNullOrEmpty(retVal) ||
                     currentEligible == null)
                 {
-                    retVal = DefaultScopeExpression(contextUser, scopeToken.EligibleScopes);
+                    try
+                    {
+                        retVal = DefaultScopeExpression(contextUser, scopeToken.EligibleScopes);
+                    }
+                    catch (Exception ex)
+                    {
+                        // A host delegate must not take the request down with it; the check below turns
+                        // the null into the first eligible scope, exactly like an unknown answer.
+                        logger.LogError(ex, "DefaultScopeExpression threw; falling back to the first eligible scope.");
+                        retVal = scopeToken.EligibleScopes.FirstOrDefault()?.ScopeName;
+                    }
+
                     logger.LogDebug($"Default-Value of current scope: {retVal}");
 
                     // DefaultScopeExpression is a HOST delegate — nothing about it guarantees that what it
@@ -412,10 +424,17 @@ namespace ITVComponents.WebCoreToolkit.Security.UserScopes
         private ScopeInfo[] GetEligibleScopes(out ISecurityRepository securityRepo, AuthTypeUserLabels[] userLabels)
         {
             var scc = securityRepo = GetSecurityRepo();
-            return (from t in userLabels
+            // The request may have looked them up already (TenantPathPrefixMiddleware validates the tenant
+            // segment against exactly this set before routing). Taken only for the same identities, and only
+            // once - see RequestEligibleScopes.
+            var httpContext = contextUser.Services.GetService<IHttpContextAccessor>()?.HttpContext;
+            var raw = RequestEligibleScopes.TryTake(httpContext, userLabels, out var stored)
+                ? stored
+                : (from t in userLabels
                     select
                         scc.GetEligibleScopes(t.UserLabels, t.AuthenticationType))
-                .SelectMany(n => n).DistinctPreferDirectAccess()
+                .SelectMany(n => n);
+            return raw.DistinctPreferDirectAccess()
                 .Select(n => new ScopeInfo
                 {
                     AccessMode = n.AccessMode,

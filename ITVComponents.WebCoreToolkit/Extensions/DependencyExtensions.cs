@@ -194,6 +194,7 @@ namespace ITVComponents.WebCoreToolkit.Extensions
         /// <param name="options">options for the Scope-determination</param>
         public static IServiceCollection UseCookiePermissionScope(this IServiceCollection services, Action<CookieScopeOptions> options)
         {
+            PermissionScopeRegistrationReport.Register(services);
             return services.Configure(options)
                 .AddScoped<IPermissionScope, CookiePermissionScope>();
         }

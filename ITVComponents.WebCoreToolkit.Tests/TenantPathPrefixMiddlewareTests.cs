@@ -40,6 +40,78 @@ namespace ITVComponents.WebCoreToolkit.Tests
         }
 
         [TestMethod]
+        public async Task Eligible_Scopes_Are_Handed_To_The_Scope_Engine_Of_The_Request()
+        {
+            var (mw, _) = NewMiddleware();
+            var ctx = NewContext("/TenantB/users", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB");
+
+            await mw.InvokeAsync(ctx);
+
+            var labels = new[] { new ITVComponents.WebCoreToolkit.Models.AuthTypeUserLabels { AuthenticationType = "TestAuth", UserLabels = new[] { "tester" } } };
+            Assert.IsTrue(ITVComponents.WebCoreToolkit.Security.UserScopes.RequestEligibleScopes.TryTake(ctx, labels, out var scopes));
+            CollectionAssert.AreEquivalent(new[] { "TenantA", "TenantB" }, scopes.Select(s => s.ScopeName).ToArray());
+        }
+
+        [TestMethod]
+        public async Task Validated_Request_Is_Marked_With_The_Tenant_Parameter()
+        {
+            var (mw, _) = NewMiddleware();
+            var ctx = NewContext("/TenantB/users", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB");
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("tenant", ctx.Items[Global.TenantPathParameterItemKey]);
+        }
+
+        [TestMethod]
+        public async Task PassThrough_Leaves_A_Non_Tenant_Path_To_The_Host()
+        {
+            // A mixed host: /swagger, MVC controllers without a tenant, hubs, callbacks.
+            var (mw, ran, _) = NewMiddlewareWithLog(configure: o => o.UnknownSegmentHandling = UnknownTenantSegmentHandling.PassThrough);
+            var ctx = NewContext("/swagger/index", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB");
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.IsTrue(ran.Value);
+            Assert.AreEqual(StatusCodes.Status200OK, ctx.Response.StatusCode);
+            Assert.AreEqual("/swagger/index", ctx.Request.Path.Value);
+            Assert.AreEqual("", ctx.Request.PathBase.Value);
+            Assert.IsFalse(ctx.Items.ContainsKey(TenantPathPrefixMiddleware.TenantSegmentItemKey));
+            Assert.AreEqual("tenant", ctx.Items[Global.TenantPathParameterItemKey], "tenant routes must refuse to match on this request");
+        }
+
+        [TestMethod]
+        public async Task PassThrough_Still_Strips_An_Eligible_Segment()
+        {
+            var (mw, ran, _) = NewMiddlewareWithLog(configure: o => o.UnknownSegmentHandling = UnknownTenantSegmentHandling.PassThrough);
+            var ctx = NewContext("/TenantB/Converter/Batch", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB");
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.IsTrue(ran.Value);
+            Assert.AreEqual("/TenantB", ctx.Request.PathBase.Value);
+            Assert.AreEqual("/Converter/Batch", ctx.Request.Path.Value);
+            Assert.AreEqual("TenantB", ctx.Items[TenantPathPrefixMiddleware.TenantSegmentItemKey]);
+        }
+
+        [TestMethod]
+        public async Task User_Without_Eligible_Scopes_Is_Not_Marked()
+        {
+            // Nothing was validated, so tenant routes keep working for that user as before (they resolve to a null scope).
+            var (mw, _) = NewMiddleware();
+            var ctx = NewContext("/TenantB/users", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider();
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.IsFalse(ctx.Items.ContainsKey(Global.TenantPathParameterItemKey));
+        }
+
+        [TestMethod]
         public async Task Path_Strip_Handles_Bare_Segment_Without_Trailing_Slash()
         {
             var (mw, _) = NewMiddleware();
@@ -179,6 +251,101 @@ namespace ITVComponents.WebCoreToolkit.Tests
             Assert.IsFalse(ran.Value);
             Assert.AreEqual(StatusCodes.Status302Found, ctx.Response.StatusCode);
             Assert.AreEqual("/TenantA/", ctx.Response.Headers["Location"].ToString());
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirects_To_The_Configured_Default_Scope()
+        {
+            // The host picks the default via a claim; in path mode the redirect is the only place that
+            // choice can take effect, because every later request carries a tenant in the URL.
+            var (mw, ran, _) = NewMiddlewareWithLog(configure: o => o.DefaultScopeExpression = DefaultTenantClaim);
+            var ctx = NewContext("/", AuthenticatedUser(new Claim("DefaultTenant", "TenantB")));
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB") { ContextUser = ContextUserOf(ctx) };
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.IsFalse(ran.Value);
+            Assert.AreEqual("/TenantB/", ctx.Response.Headers["Location"].ToString());
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirect_Uses_The_Eligible_Spelling_Of_The_Default_Scope()
+        {
+            // The segment check of this middleware is ordinal: redirecting to "/tenantb/" would 404 on arrival.
+            var (mw, _, _) = NewMiddlewareWithLog(configure: o => o.DefaultScopeExpression = DefaultTenantClaim);
+            var ctx = NewContext("/", AuthenticatedUser(new Claim("DefaultTenant", "tenantb")));
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB") { ContextUser = ContextUserOf(ctx) };
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("/TenantB/", ctx.Response.Headers["Location"].ToString());
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirect_Falls_Back_Silently_When_The_Expression_Names_No_Scope()
+        {
+            var (mw, _, log) = NewMiddlewareWithLog(configure: o => o.DefaultScopeExpression = DefaultTenantClaim);
+            var ctx = NewContext("/", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB") { ContextUser = ContextUserOf(ctx) };
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("/TenantA/", ctx.Response.Headers["Location"].ToString());
+            Assert.IsFalse(log.Entries.Any(e => e.Level >= LogLevel.Warning));
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirect_Never_Targets_An_Ineligible_Default_Scope()
+        {
+            // A claim that outlived the membership must not become a redirect into a 404.
+            var (mw, _, log) = NewMiddlewareWithLog(configure: o => o.DefaultScopeExpression = DefaultTenantClaim);
+            var ctx = NewContext("/", AuthenticatedUser(new Claim("DefaultTenant", "EvilCorp")));
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB") { ContextUser = ContextUserOf(ctx) };
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("/TenantA/", ctx.Response.Headers["Location"].ToString());
+            var entry = log.Entries.Single(e => e.Level == LogLevel.Warning);
+            StringAssert.Contains(entry.Message, "EvilCorp");
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirect_Survives_A_Throwing_Expression()
+        {
+            var (mw, _, log) = NewMiddlewareWithLog(configure: o => o.DefaultScopeExpression = (_, _) => throw new InvalidOperationException("boom"));
+            var ctx = NewContext("/", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB") { ContextUser = ContextUserOf(ctx) };
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("/TenantA/", ctx.Response.Headers["Location"].ToString());
+            Assert.AreEqual(1, log.Entries.Count(e => e.Level == LogLevel.Error));
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirect_Without_Context_User_Falls_Back_And_Says_So()
+        {
+            var (mw, _, log) = NewMiddlewareWithLog(configure: o => o.DefaultScopeExpression = DefaultTenantClaim);
+            var ctx = NewContext("/", AuthenticatedUser(new Claim("DefaultTenant", "TenantB")));
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB");
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("/TenantA/", ctx.Response.Headers["Location"].ToString());
+            StringAssert.Contains(log.Entries.Single(e => e.Level == LogLevel.Warning).Message, "IContextUserProvider");
+        }
+
+        [TestMethod]
+        public async Task Root_Path_Redirect_With_The_Default_Expression_Needs_No_Context_User()
+        {
+            var (mw, _, log) = NewMiddlewareWithLog();
+            var ctx = NewContext("/", AuthenticatedUser());
+            ctx.RequestServices = new ServiceProvider("TenantA", "TenantB");
+
+            await mw.InvokeAsync(ctx);
+
+            Assert.AreEqual("/TenantA/", ctx.Response.Headers["Location"].ToString());
+            Assert.AreEqual(0, log.Entries.Count);
         }
 
         [TestMethod]
@@ -334,15 +501,17 @@ namespace ITVComponents.WebCoreToolkit.Tests
             return (new TenantPathPrefixMiddleware(next, opts, NullLogger<TenantPathPrefixMiddleware>.Instance), ran);
         }
 
-        private static (TenantPathPrefixMiddleware Middleware, BoolBox NextRan, CapturingLogger Log) NewMiddlewareWithLog(TenantSource source = TenantSource.PathSegment)
+        private static (TenantPathPrefixMiddleware Middleware, BoolBox NextRan, CapturingLogger Log) NewMiddlewareWithLog(TenantSource source = TenantSource.PathSegment, Action<ScopedPermissionScopeOptions> configure = null)
         {
             var ran = new BoolBox();
             RequestDelegate next = _ => { ran.Value = true; return Task.CompletedTask; };
-            var opts = Microsoft.Extensions.Options.Options.Create(new ScopedPermissionScopeOptions
+            var raw = new ScopedPermissionScopeOptions
             {
                 RouteOverrideParam = "tenant",
                 TenantSource = source
-            });
+            };
+            configure?.Invoke(raw);
+            var opts = Microsoft.Extensions.Options.Options.Create(raw);
             var log = new CapturingLogger();
             return (new TenantPathPrefixMiddleware(next, opts, log), ran, log);
         }
@@ -355,11 +524,19 @@ namespace ITVComponents.WebCoreToolkit.Tests
             return ctx;
         }
 
-        private static ClaimsPrincipal AuthenticatedUser()
+        private static ClaimsPrincipal AuthenticatedUser(params Claim[] extraClaims)
         {
-            var identity = new ClaimsIdentity(new[] { new Claim(System.Security.Claims.ClaimTypes.Name, "tester") }, "TestAuth");
+            var identity = new ClaimsIdentity(new[] { new Claim(System.Security.Claims.ClaimTypes.Name, "tester") }.Concat(extraClaims), "TestAuth");
             return new ClaimsPrincipal(identity);
         }
+
+        /// <summary>The expression a host like Archibald configures: the "DefaultTenant" claim, if any.</summary>
+        private static string DefaultTenantClaim(ITVComponents.WebCoreToolkit.Security.IContextUserProvider user, ITVComponents.WebCoreToolkit.Models.ScopeInfo[] eligibles)
+            => user.User.Claims.FirstOrDefault(c => c.Type == "DefaultTenant")?.Value;
+
+        /// <summary>A context user that answers from the request, as BlazorContextUserProvider does outside a circuit.</summary>
+        private static ITVComponents.WebCoreToolkit.Security.IContextUserProvider ContextUserOf(HttpContext ctx)
+            => new FakeContextUserProvider { User = ctx.User };
 
         /// <summary>
         /// Builds a scheme provider that knows exactly the given scheme names. The real provider is used
@@ -452,12 +629,16 @@ namespace ITVComponents.WebCoreToolkit.Tests
             /// <summary>Serves <c>context.AuthenticateAsync</c>; null = none in DI.</summary>
             public IAuthenticationService AuthenticationService { get; set; }
 
+            /// <summary>The ambient context user the default-scope expression is asked with; null = none in DI.</summary>
+            public ITVComponents.WebCoreToolkit.Security.IContextUserProvider ContextUser { get; set; }
+
             public object GetService(Type serviceType)
             {
                 if (serviceType == typeof(ITVComponents.WebCoreToolkit.Security.IUserNameMapper)) return mapper;
                 if (serviceType == typeof(ITVComponents.WebCoreToolkit.Security.ISecurityRepository)) return repo;
                 if (serviceType == typeof(IAuthenticationSchemeProvider)) return Schemes;
                 if (serviceType == typeof(IAuthenticationService)) return AuthenticationService;
+                if (serviceType == typeof(ITVComponents.WebCoreToolkit.Security.IContextUserProvider)) return ContextUser;
                 return null;
             }
         }

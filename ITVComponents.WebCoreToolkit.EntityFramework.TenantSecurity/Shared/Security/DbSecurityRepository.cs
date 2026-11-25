@@ -1077,6 +1077,67 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Sec
         }
 
         /// <summary>
+        /// The tenant "tree" of a flat host: every tenant the user may switch into, as a root without children.
+        /// <para>
+        /// Without this the interface default answered with an empty list, so a switcher built on
+        /// <c>GetRootTenants</c>/<c>GetChildTenants</c> showed nothing on a flat host, and every consumer needed a
+        /// second path through <see cref="GetEligibleScopes"/>. The selection is deliberately the same as there -
+        /// same membership rule, same app-label branch, same order by display name - only projected with the
+        /// tenant id, which <see cref="ScopeInfo"/> does not carry. Keep the two in step.
+        /// </para>
+        /// </summary>
+        /// <param name="userLabels">the labels that describe the current user</param>
+        /// <param name="userAuthenticationType">the authentication-type that was used to authenticate current user</param>
+        /// <returns>the eligible tenants as roots, none with children</returns>
+        public virtual IReadOnlyList<TenantTreeNode> GetRootTenants(string[] userLabels, string userAuthenticationType)
+        {
+            using var lease = LeaseContext();
+            var securityContext = lease.Context;
+            using var tmp = new FullSecurityAccessHelper<TTrustConfig>(securityContext, ConfigureTrustConfig(new() { ShowAllTenants = true, HideGlobals = false }));
+
+            IQueryable<TTenant> tenants;
+            if (userLabels.Any(n => Regex.IsMatch(n, Global.AppUserKeyPattern)))
+            {
+                var filteredLabels = (from ul in userLabels
+                    where Regex.IsMatch(ul, Global.AppUserKeyPattern)
+                    select Regex.Match(ul, Global.AppUserKeyPattern).Groups["appUserKey"].Value.ToLowerInvariant()).ToArray();
+                tenants = securityContext.ClientAppAccesses
+                    .Where(n => filteredLabels.Contains(n.Label.ToLower()))
+                    .Where(n => n.RevokedUtc == null && (n.ExpiresUtc == null || n.ExpiresUtc > DateTime.UtcNow) && n.ClientApp.Enabled)
+                    .Select(n => n.ClientApp.Tenant);
+            }
+            else
+            {
+                tenants = securityContext.Users.Where(UserFilter(userLabels, userAuthenticationType))
+                    .Join(securityContext.TenantUsers, UserId, u => u.UserId, (tu, tt) => tt.Tenant);
+            }
+
+            return tenants
+                .Select(t => new { t.TenantId, t.TenantName, t.DisplayName })
+                .Distinct()
+                .OrderBy(t => t.DisplayName)
+                .AsEnumerable()
+                .Select(t => new TenantTreeNode
+                {
+                    TenantId = t.TenantId,
+                    ParentTenantId = null,
+                    TenantName = t.TenantName,
+                    DisplayName = t.DisplayName,
+                    HasAccessibleChildren = false,
+                    AccessMode = ScopeAccessMode.Direct,
+                    CarriedRoleIds = Array.Empty<int>()
+                })
+                .ToArray();
+        }
+
+        /// <summary>
+        /// A flat host has no tenant below another: always empty. Implemented explicitly so the answer is
+        /// this repository's and not the interface default's.
+        /// </summary>
+        public virtual IReadOnlyList<TenantTreeNode> GetChildTenants(string[] userLabels, string userAuthenticationType, int parentTenantId, int[] carriedRoleIds)
+            => Array.Empty<TenantTreeNode>();
+
+        /// <summary>
         /// Creates a TimeZone helper object that can be used to perform calculations between localtime and utc-time for the given tenant
         /// </summary>
         /// <param name="permissionScopeName">the target permission scope</param>

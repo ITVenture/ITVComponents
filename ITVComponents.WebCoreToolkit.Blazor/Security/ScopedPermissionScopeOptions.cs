@@ -34,6 +34,14 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
         /// one). Defaults to the first eligible scope.
         /// </summary>
         public Func<IContextUserProvider, ScopeInfo[], string> DefaultScopeExpression { get; set; }
+            = FirstEligibleScope;
+
+        /// <summary>
+        /// The default <see cref="DefaultScopeExpression"/>: the first eligible scope. A named member rather
+        /// than a lambda, so <see cref="TenantPathPrefixMiddleware"/> can tell "the host chose nothing" apart
+        /// from a host expression and needs no IContextUserProvider for the former.
+        /// </summary>
+        public static readonly Func<IContextUserProvider, ScopeInfo[], string> FirstEligibleScope
             = (_, eligibles) => eligibles.FirstOrDefault()?.ScopeName!;
 
         /// <summary>
@@ -56,6 +64,17 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
         /// </para>
         /// </summary>
         public string? SharedAssetAuthenticationScheme { get; set; } = "Shared-Asset-Key";
+
+        /// <summary>
+        /// Gets or sets what <see cref="TenantPathPrefixMiddleware"/> does with a request whose first path
+        /// segment is not one of the signed-in user's eligible scopes (and does not look like a file).
+        /// <see cref="UnknownTenantSegmentHandling.Reject"/> (default) answers 404 - right for a pure Blazor
+        /// host, where every page lives under a tenant. <see cref="UnknownTenantSegmentHandling.PassThrough"/>
+        /// leaves the path alone and lets the host answer - for a host that also serves pages WITHOUT a tenant
+        /// prefix (MVC controllers, swagger, hubs, OAuth callbacks), which would otherwise all have to be
+        /// listed in <see cref="AuthPathExclusions"/>.
+        /// </summary>
+        public UnknownTenantSegmentHandling UnknownSegmentHandling { get; set; } = UnknownTenantSegmentHandling.Reject;
 
         /// <summary>
         /// Gets the list of (case-insensitive) URL-path prefixes that <see cref="TenantUrlGuard"/> must

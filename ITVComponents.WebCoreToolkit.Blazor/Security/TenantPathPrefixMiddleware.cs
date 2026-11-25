@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using ITVComponents.WebCoreToolkit.Models;
 using ITVComponents.WebCoreToolkit.Security;
 using ITVComponents.WebCoreToolkit.Security.SharedAssets;
+using ITVComponents.WebCoreToolkit.Security.UserScopes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
@@ -32,9 +33,11 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
     public sealed class TenantPathPrefixMiddleware
     {
         /// <summary>
-        /// Key under which the validated tenant segment is stored in <see cref="HttpContext.Items"/>.
+        /// Key under which the validated tenant segment is stored in <see cref="HttpContext.Items"/>. Lives in
+        /// the core package (<see cref="Global.TenantSegmentItemKey"/>) so code without a Blazor reference -
+        /// <c>DefaultContextUserProvider</c>, the route constraint - can read it; kept here for existing callers.
         /// </summary>
-        public const string TenantSegmentItemKey = "ITVComponents.WebCoreToolkit.Blazor.TenantSegment";
+        public const string TenantSegmentItemKey = Global.TenantSegmentItemKey;
 
         /// <summary>
         /// Guards the "UseSharedAssetPath() is missing or too late" message: the cause is a startup
@@ -124,7 +127,9 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
                 return;
             }
 
-            var eligible = ResolveEligibleScopes(user, mapper, repo);
+            // Stored for the scope engine of this request: a strategy without a persisted token would
+            // otherwise ask the database the same question again right after routing.
+            var eligible = ResolveEligibleScopes(user, mapper, repo, context);
             if (eligible.Length == 0)
             {
                 // An authenticated user who is a member of no tenant has no tenant segment to validate or strip.
@@ -153,13 +158,19 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
                 return;
             }
 
+            // From here on the first segment of this request has been validated against the eligible scopes:
+            // either it is stripped below, or it is no tenant and stays (pass-through), or the request ends.
+            // Either way its tenant is not in the path any more - see Global.TenantPathParameterItemKey.
+            context.Items[Global.TenantPathParameterItemKey] = opts.RouteOverrideParam;
+
             var firstSegment = ExtractFirstSegment(path);
             if (string.IsNullOrEmpty(firstSegment))
             {
-                // URL is "/" → redirect to default eligible scope so the rest of the app boots inside a
-                // valid tenant context. First eligible is the v1 choice; richer default-selection can be
-                // layered on later (e.g. last-used-tenant from a user-property store).
-                var defaultScope = eligible[0].ScopeName;
+                // URL is "/" → redirect to the user's default scope so the rest of the app boots inside a
+                // valid tenant context. The default is the one the host configured: once the redirect has
+                // put a tenant into the URL, the route override wins on every later request, so this is the
+                // ONLY place the DefaultScopeExpression ever gets a say in path mode.
+                var defaultScope = ResolveDefaultScope(context, opts, eligible);
                 // PathBase gehoert davor. Root-absolut geredirected verlaesst die Antwort jeden Praefix,
                 // den eine vorgelagerte Middleware bereits aus dem Pfad genommen hat - die Kultur aus
                 // UseCulturePath(), den Asset-Abschnitt, ein virtuelles Verzeichnis -, und der Besucher
@@ -186,6 +197,21 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
                     logger.LogDebug(
                         "TenantPathPrefix: {Path} looks like a file and its first segment '{Segment}' is no eligible scope; passing it to the static file handling instead of answering 404. The page behind it was delivered without a tenant prefix.",
                         path, firstSegment);
+                    await next(context);
+                    return;
+                }
+
+                if (opts.UnknownSegmentHandling == UnknownTenantSegmentHandling.PassThrough)
+                {
+                    // A host that serves its own pages without a tenant prefix (MVC controllers, swagger,
+                    // hubs, callbacks) next to the tenant-prefixed Blazor pages: whatever is not a tenant
+                    // of this user is the host's to answer. The path stays as it is. Tenant isolation does
+                    // not depend on the 404: a {tenant:permissionScope} route refuses to match on this
+                    // request (TenantPathParameterItemKey is set), so a foreign tenant segment cannot be
+                    // routed as a tenant and ends in the same 404 as a segment that names nothing.
+                    logger.LogDebug(
+                        "TenantPathPrefix: first segment '{Segment}' of {Path} is no eligible scope; passing the request through unchanged (UnknownSegmentHandling = PassThrough).",
+                        firstSegment, path);
                     await next(context);
                     return;
                 }
@@ -281,11 +307,82 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
         }
 
         /// <summary>
+        /// Picks the scope "/" redirects to: the answer of <see cref="ScopedPermissionScopeOptions.DefaultScopeExpression"/>
+        /// when it names one of the eligible scopes, otherwise the first eligible scope.
+        /// <para>
+        /// The expression is a host delegate and may answer with anything - a claim that outlived the
+        /// membership, a different spelling, nothing at all. Only an eligible scope may ever become the
+        /// redirect target: anything else would 404 on arrival, and the visitor would be stuck in front of
+        /// the door. The comparison ignores case like the scope engine does, and the redirect carries the
+        /// ELIGIBLE spelling, so the segment passes the (ordinal) check of this middleware on the next request.
+        /// </para>
+        /// </summary>
+        /// <param name="context">the current request</param>
+        /// <param name="opts">the scope options carrying the expression</param>
+        /// <param name="eligible">the user's eligible scopes, never empty here</param>
+        /// <returns>the name of the scope to redirect to</returns>
+        private string ResolveDefaultScope(HttpContext context, ScopedPermissionScopeOptions opts, ScopeInfo[] eligible)
+        {
+            var fallback = eligible[0].ScopeName;
+            if (opts.DefaultScopeExpression == null
+                || opts.DefaultScopeExpression == ScopedPermissionScopeOptions.FirstEligibleScope)
+            {
+                return fallback;
+            }
+
+            var contextUser = context.RequestServices.GetService<IContextUserProvider>();
+            if (contextUser == null)
+            {
+                logger.LogWarning(
+                    "TenantPathPrefix: DefaultScopeExpression is configured, but no IContextUserProvider is registered (AddBlazorContextUser()); redirecting '/' to the first eligible scope '{Fallback}'.",
+                    fallback);
+                return fallback;
+            }
+
+            string wanted;
+            try
+            {
+                wanted = opts.DefaultScopeExpression(contextUser, eligible);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex,
+                    "TenantPathPrefix: DefaultScopeExpression threw; redirecting '/' to the first eligible scope '{Fallback}'.",
+                    fallback);
+                return fallback;
+            }
+
+            if (string.IsNullOrEmpty(wanted))
+            {
+                logger.LogDebug("TenantPathPrefix: DefaultScopeExpression named no scope; redirecting '/' to the first eligible scope '{Fallback}'.", fallback);
+                return fallback;
+            }
+
+            var match = eligible.FirstOrDefault(s => string.Equals(s.ScopeName, wanted, StringComparison.OrdinalIgnoreCase));
+            if (match == null)
+            {
+                logger.LogWarning(
+                    "TenantPathPrefix: DefaultScopeExpression returned '{Wanted}', which is not among the eligible scopes ({Eligible}); redirecting '/' to the first eligible scope '{Fallback}'.",
+                    wanted, string.Join(", ", eligible.Select(s => s.ScopeName)), fallback);
+                return fallback;
+            }
+
+            return match.ScopeName;
+        }
+
+        /// <summary>
         /// Resolves the union of eligible scopes for every authenticated identity on the given principal.
         /// Shared with <see cref="TenantUrlGuard"/> so the same set drives both server-side path validation
         /// and client-side cross-tenant-switch detection.
         /// </summary>
         internal static ScopeInfo[] ResolveEligibleScopes(System.Security.Claims.ClaimsPrincipal user, IUserNameMapper mapper, ISecurityRepository repo)
+            => ResolveEligibleScopes(user, mapper, repo, null);
+
+        /// <summary>
+        /// Same as the overload above; additionally hands the raw lookup to the scope engine of the given
+        /// request via <see cref="RequestEligibleScopes"/>.
+        /// </summary>
+        internal static ScopeInfo[] ResolveEligibleScopes(System.Security.Claims.ClaimsPrincipal user, IUserNameMapper mapper, ISecurityRepository repo, HttpContext? storeFor)
         {
             var perAuth = (from id in user.Identities
                            where id.IsAuthenticated
@@ -297,8 +394,15 @@ namespace ITVComponents.WebCoreToolkit.Blazor.Security
                     AuthenticationType = g.Key
                 }).ToArray();
 
-            return perAuth
+            var raw = perAuth
                 .SelectMany(t => repo.GetEligibleScopes(t.UserLabels, t.AuthenticationType))
+                .ToArray();
+            if (storeFor != null)
+            {
+                RequestEligibleScopes.Store(storeFor, perAuth, raw);
+            }
+
+            return raw
                 .GroupBy(s => s.ScopeName, StringComparer.Ordinal)
                 .Select(g => g.First())
                 .ToArray();

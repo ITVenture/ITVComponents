@@ -1,0 +1,165 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
+
+@using ITVComponents.WebCoreToolkit.Blazor.Security
+
+@inject ITenantSwitcher Switcher
+
+@* Tenant picker for the app bar, for flat and tree hosts alike (ITenantSwitcher, AddTenantSwitcher()).
+
+   Every entry is a real <a href> to the current page in that tenant: it works without script, opens in a
+   new tab, and a switch is a full page load - the base href changes, and the new address lies outside the
+   base-URI space of the current circuit. Tree hosts load one level per expand (ServerData); on a flat host
+   no entry has an expand arrow and the tree looks like a plain list.
+
+   INTERACTIVE ONLY. The menu and the lazy tree need a circuit. In an MVC layout the component runs as an
+   interactive island: <component type="typeof(TenantSwitcher)" render-mode="ServerPrerendered"
+   param-RenderPopoverProvider="true" /> plus blazor.web.js in _Layout.cshtml, and a <base href> carrying
+   the tenant, like <TenantBaseHref /> emits it - the context user reads the tenant from the base URI. A
+   host that wants plain MVC markup instead builds its links with ITenantSwitcher.BuildUrlFor. *@
+
+@if (RenderPopoverProvider)
+{
+    <MudPopoverProvider />
+}
+
+<MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" MaxHeight="@MaxHeight"
+         OpenChanged="@OnOpenChanged" AriaLabel="@Label">
+    <ActivatorContent>
+        <MudChip T="string" Icon="@Icon" Color="@Color" Variant="@Variant" Size="@Size">
+            @(currentDisplay ?? Switcher.CurrentTenant ?? EmptyText)
+        </MudChip>
+    </ActivatorContent>
+    <ChildContent>
+        <div class="pa-2" style="min-width:16rem">
+            @if (!loaded)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else if (roots.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="pa-2">@(Switcher.CurrentTenant ?? EmptyText)</MudText>
+            }
+            else
+            {
+                @if (roots.Count >= SearchThreshold)
+                {
+                    <MudTextField T="string" @bind-Value="search" Immediate="true" Placeholder="@SearchPlaceholder"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-2" />
+                }
+
+                <MudTreeView T="TenantSwitchNode" Items="@VisibleItems" ServerData="@LoadChildren" Dense="true" Hover="true">
+                    <ItemTemplate>
+                        <MudTreeViewItem T="TenantSwitchNode" Value="@context.Value" Text="@context.Text"
+                                         CanExpand="@context.Expandable" Items="@context.Children"
+                                         @bind-Expanded="@context.Expanded">
+                            <BodyContent Context="item">
+                                <a href="@UrlFor(item.Value)" class="@LinkClass(item.Value)" style="color:inherit;text-decoration:none;flex:1">
+                                    @item.Text
+                                </a>
+                            </BodyContent>
+                        </MudTreeViewItem>
+                    </ItemTemplate>
+                </MudTreeView>
+            }
+        </div>
+    </ChildContent>
+</MudMenu>
+
+@code {
+    /// <summary>Accessible name of the menu.</summary>
+    [Parameter] public string Label { get; set; } = "Switch tenant";
+
+    /// <summary>Shown on the chip when there is no current tenant, and in the menu when there is nothing to switch to.</summary>
+    [Parameter] public string EmptyText { get; set; } = "No tenant";
+
+    /// <summary>Placeholder of the search field.</summary>
+    [Parameter] public string SearchPlaceholder { get; set; } = "Search";
+
+    /// <summary>From this number of top-level entries on, a search field filters them by name.</summary>
+    [Parameter] public int SearchThreshold { get; set; } = 8;
+
+    /// <summary>
+    /// When the user lacks the current page in the target tenant, the page itself decides (403/redirect).
+    /// Set this to send every switch to the tenant's start page instead.
+    /// </summary>
+    [Parameter] public bool SwitchToStartPage { get; set; }
+
+    /// <summary>
+    /// Renders a MudPopoverProvider of its own. Needed where the component runs as an island in an MVC layout,
+    /// which has none; leave it off in a Blazor layout, which already has one.
+    /// </summary>
+    [Parameter] public bool RenderPopoverProvider { get; set; }
+
+    [Parameter] public string Icon { get; set; } = Icons.Material.Filled.Business;
+
+    [Parameter] public Color Color { get; set; } = Color.Default;
+
+    [Parameter] public Variant Variant { get; set; } = Variant.Text;
+
+    [Parameter] public Size Size { get; set; } = Size.Medium;
+
+    [Parameter] public int? MaxHeight { get; set; } = 480;
+
+    private IReadOnlyList<TreeItemData<TenantSwitchNode>> roots = Array.Empty<TreeItemData<TenantSwitchNode>>();
+    private bool loaded;
+    private string? search;
+    private string? currentDisplay;
+
+    private IReadOnlyCollection<TreeItemData<TenantSwitchNode>> VisibleItems
+        => string.IsNullOrWhiteSpace(search)
+            ? roots
+            : roots.Where(r => r.Value!.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                               || r.Value.TenantName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    /// <summary>
+    /// The tenants are read when the menu opens for the first time, not on every page render: the chip in
+    /// the app bar is on every page, the list is looked at rarely.
+    /// </summary>
+    private async Task OnOpenChanged(bool open)
+    {
+        if (!open || loaded)
+        {
+            return;
+        }
+
+        var nodes = await Switcher.GetRootsAsync();
+        roots = nodes.Select(ToItem).ToList();
+        currentDisplay = nodes.FirstOrDefault(n => n.IsCurrent)?.DisplayName;
+        loaded = true;
+    }
+
+    private async Task<IReadOnlyCollection<TreeItemData<TenantSwitchNode>>> LoadChildren(TenantSwitchNode? parent)
+    {
+        if (parent == null)
+        {
+            return roots.ToList();
+        }
+
+        var children = await Switcher.GetChildrenAsync(parent);
+        return children.Select(ToItem).ToList();
+    }
+
+    private static TreeItemData<TenantSwitchNode> ToItem(TenantSwitchNode node)
+        => new()
+        {
+            Value = node,
+            Text = node.DisplayName,
+            Expandable = node.HasChildren
+        };
+
+    private string UrlFor(TenantSwitchNode? node)
+    {
+        if (node == null)
+        {
+            return string.Empty;
+        }
+
+        return SwitchToStartPage
+            ? Switcher.BuildStartUrlFor(node.TenantName)
+            : Switcher.BuildUrlFor(node.TenantName);
+    }
+
+    private static string LinkClass(TenantSwitchNode? node)
+        => node?.IsCurrent == true ? "mud-primary-text" : string.Empty;
+}

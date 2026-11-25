@@ -60,11 +60,15 @@ namespace ITVComponents.WebCoreToolkit.Tests
         /// <summary>Der Benutzer der laufenden Anfrage, wo ein Test ihn braucht; sonst null.</summary>
         public IContextUserProvider ContextUser { get; set; }
 
+        /// <summary>Die laufende Anfrage, wo ein Test sie braucht; sonst null.</summary>
+        public Microsoft.AspNetCore.Http.IHttpContextAccessor HttpContextAccessor { get; set; }
+
         public object GetService(Type serviceType)
         {
             if (serviceType == typeof(ISecurityRepository)) return repo;
             if (serviceType == typeof(IUserNameMapper)) return mapper;
             if (serviceType == typeof(IContextUserProvider)) return ContextUser;
+            if (serviceType == typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor)) return HttpContextAccessor;
             return null;
         }
     }
@@ -115,6 +119,27 @@ namespace ITVComponents.WebCoreToolkit.Tests
             => new[] { new Permission { PermissionName = permissionScope + ".Read" } };
 
         public IEnumerable<Feature> GetFeatures(string permissionScopeName) => Array.Empty<Feature>();
+
+        /// <summary>Die Wurzeln des Mandantenbaums, wo ein Test sie braucht; sonst leer.</summary>
+        public TenantTreeNode[] RootTenants { get; set; } = Array.Empty<TenantTreeNode>();
+
+        /// <summary>Die Kinder je Eltern-Id, wo ein Test sie braucht; sonst leer.</summary>
+        public Dictionary<int, TenantTreeNode[]> ChildTenants { get; } = new();
+
+        /// <summary>Wirft beim Lesen des Baums, wenn gesetzt - fuer den Fall "Datenbank weg".</summary>
+        public bool FailTenantTree { get; set; }
+
+        /// <summary>Die Rollen-Ids, mit denen zuletzt nach Kindern gefragt wurde.</summary>
+        public int[] LastCarriedRoleIds { get; private set; }
+
+        public IReadOnlyList<TenantTreeNode> GetRootTenants(string[] userLabels, string userAuthenticationType)
+            => FailTenantTree ? throw new InvalidOperationException("database down") : RootTenants;
+
+        public IReadOnlyList<TenantTreeNode> GetChildTenants(string[] userLabels, string userAuthenticationType, int parentTenantId, int[] carriedRoleIds)
+        {
+            LastCarriedRoleIds = carriedRoleIds;
+            return ChildTenants.TryGetValue(parentTenantId, out var children) ? children : Array.Empty<TenantTreeNode>();
+        }
 
         // ----- unused members ------------------------------------------------
         public string UniqueName { get; set; }

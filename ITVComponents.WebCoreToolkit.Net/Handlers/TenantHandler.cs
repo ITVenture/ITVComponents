@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ITVComponents.WebCoreToolkit.Net.Handlers
 {
@@ -27,8 +28,20 @@ namespace ITVComponents.WebCoreToolkit.Net.Handlers
         /// <response code="200">when the switch to the provided tenant was successful</response>
         /// <response code="401">when the provided tenant is not accessible for the current user</response>
         /// <response code="404">when the form-data could not be processed</response>
+        /// <response code="409">when the host carries the tenant in the URL path (UseTenantPathPrefix)</response>
         public static async Task<IResult> SwitchTenant(HttpContext context, TenantSwitchForm formData)
         {
+            if (context.Items.ContainsKey(Global.TenantPathParameterItemKey))
+            {
+                // In path mode the URL decides the tenant on every request; the cookie this endpoint would
+                // write is never read again. Answering 200 would tell the caller the switch worked while
+                // the next page still shows the old tenant. A tenant switch there is a navigation to
+                // /{newTenant}/... - ITenantSwitcher builds that address.
+                context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(TenantHandler))
+                    .LogWarning("POST /SwitchTenant was called on a host that carries the tenant in the URL path (UseTenantPathPrefix). The switch has no effect there and is refused; navigate to the address ITenantSwitcher.BuildUrlFor returns instead, and set UseTenantSwitch to false.");
+                return Results.Conflict("The tenant is part of the URL on this host; switch by navigating to the tenant's address.");
+            }
+
             if (formData != null)
             {
                 var scopeProvider =

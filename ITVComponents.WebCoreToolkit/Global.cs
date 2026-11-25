@@ -34,6 +34,24 @@
         public const string SharedAssetPathMarker = "~";
 
         /// <summary>
+        /// Key under which the tenant path middleware (<c>UseTenantPathPrefix()</c>) stores the validated
+        /// tenant segment in <c>HttpContext.Items</c>. The segment has been moved from <c>Request.Path</c> to
+        /// <c>PathBase</c> before routing, so it never reaches the route values - this entry is where it is.
+        /// </summary>
+        public const string TenantSegmentItemKey = "ITVComponents.WebCoreToolkit.Blazor.TenantSegment";
+
+        /// <summary>
+        /// Key under which the tenant path middleware stores the route-value name of the tenant
+        /// (<c>RouteOverrideParam</c>) in <c>HttpContext.Items</c>. Present exactly when the middleware has
+        /// validated the first path segment of this request against the user's eligible scopes - whether it
+        /// stripped it (<see cref="TenantSegmentItemKey"/> is set) or let a non-tenant path through. Either
+        /// way the tenant of this request is NOT in the path any more, so a <c>{tenant:permissionScope}</c>
+        /// route must not match, and code reading route values finds the tenant under this name in
+        /// <see cref="TenantSegmentItemKey"/>.
+        /// </summary>
+        public const string TenantPathParameterItemKey = "ITVComponents.WebCoreToolkit.TenantPathParameter";
+
+        /// <summary>
         /// Key under which the raw asset segment (with marker) is stored in <c>HttpContext.Items</c>.
         /// </summary>
         public const string SharedAssetSegmentItemKey = "ITVComponents.WebCoreToolkit.SharedAssetSegment";

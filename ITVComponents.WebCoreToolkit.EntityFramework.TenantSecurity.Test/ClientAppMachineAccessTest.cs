@@ -381,6 +381,43 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Test
                 "The app secret stays on the definition.");
         }
 
+        // --- Mandanten-Wechsler auf einem flachen Host ---------------------------------------------
+
+        [TestMethod]
+        public void AFlatHost_ReturnsTheEligibleTenantsAsChildlessRoots_InTheSameOrder()
+        {
+            var world = new World(dbName, TenantName);
+            world.SeedMember("alice", "zeta", "beta");
+
+            var roots = world.Repository.GetRootTenants(["alice"], AuthType);
+            var eligible = world.Repository.GetEligibleScopes(["alice"], AuthType).Select(n => n.ScopeName).ToArray();
+
+            CollectionAssert.AreEqual(eligible, roots.Select(n => n.TenantName).ToArray(),
+                "Wechsler und Mandantenpruefung muessen dieselben Mandanten in derselben Reihenfolge sehen.");
+            Assert.IsTrue(roots.All(n => !n.HasAccessibleChildren && n.ParentTenantId == null && n.TenantId > 0));
+        }
+
+        [TestMethod]
+        public void AFlatHost_ReturnsTheTenantOfAMachineAccessAsRoot()
+        {
+            var world = new World(dbName, TenantName);
+            world.Seed(machine: true);
+
+            var roots = world.Repository.GetRootTenants(Labels(MachineLabel), AuthType);
+
+            CollectionAssert.AreEqual(new[] { TenantName }, roots.Select(n => n.TenantName).ToArray());
+        }
+
+        [TestMethod]
+        public void AFlatHost_HasNoChildTenants()
+        {
+            var world = new World(dbName, TenantName);
+            world.SeedMember("alice", "zeta");
+            var root = world.Repository.GetRootTenants(["alice"], AuthType).Single();
+
+            Assert.AreEqual(0, world.Repository.GetChildTenants(["alice"], AuthType, root.TenantId, root.CarriedRoleIds).Count);
+        }
+
         private sealed class World
         {
             private readonly DbContextOptions<TestSecurityContext> options;
@@ -535,6 +572,29 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Test
 
                 if (own != null) Row(tenant.TenantId, own);
                 if (platform != null) Row(null, platform);
+                ctx.SaveChanges();
+            }
+
+            /// <summary>Ein Benutzer mit Mitgliedschaft in den genannten Mandanten (fehlende werden angelegt).</summary>
+            public void SeedMember(string userName, params string[] tenantNames)
+            {
+                using var ctx = New();
+                var user = new Sec.User { UserName = userName };
+                ctx.Users.Add(user);
+                ctx.SaveChanges();
+                foreach (var name in tenantNames)
+                {
+                    var tenant = ctx.Tenants.FirstOrDefault(n => n.TenantName == name);
+                    if (tenant == null)
+                    {
+                        tenant = new Tenant { TenantName = name, DisplayName = name, TenantNameLower = name.ToLowerInvariant() };
+                        ctx.Tenants.Add(tenant);
+                        ctx.SaveChanges();
+                    }
+
+                    ctx.TenantUsers.Add(new Sec.TenantUser { UserId = user.UserId, TenantId = tenant.TenantId });
+                }
+
                 ctx.SaveChanges();
             }
 

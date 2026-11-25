@@ -39,6 +39,18 @@ namespace ITVComponents.WebCoreToolkit.Routing
         {
             if (httpContext != null)
             {
+                // Under UseTenantPathPrefix() the tenant of this request has already been validated and moved
+                // out of the path. Whatever segment still stands where a tenant route expects its tenant is
+                // therefore NOT this request's tenant: a page path, or - with UnknownSegmentHandling =
+                // PassThrough - a tenant the user is not eligible for. Matching it here by mere existence would
+                // route a foreign tenant as a tenant (and answer differently for existing and non-existing
+                // ones). Only for incoming requests: link generation keeps its previous behaviour.
+                if (routeDirection == RouteDirection.IncomingRequest
+                    && httpContext.Items.ContainsKey(Global.TenantPathParameterItemKey))
+                {
+                    return false;
+                }
+
                 if (values.TryGetValue(routeKey, out object value))
                 {
                     var parameterValueString = Convert.ToString(value,
