@@ -128,6 +128,66 @@ namespace ITVComponents.Tests
         }
 
         [TestMethod]
+        public void Reading_Version_1_Warns_On_Every_Way_Of_Reading()
+        {
+            var data = Encoding.UTF8.GetBytes("old");
+            var blob = LegacyBlob(data, Passphrase);
+            var cipher = LegacyCipher(data, Passphrase, out var iv, out var salt);
+            var stream = LegacyStream(data, Passphrase);
+            var warnings = new List<(string Text, string Context)>();
+            using (LogEnvironment.SetTemporaryLogHook((debug, text, severity, context) =>
+                   {
+                       if (!debug && text.Contains("legacy format"))
+                       {
+                           warnings.Add((text, context));
+                       }
+                   }))
+            {
+                ReadLegacyBlob(blob);
+                ReadLegacyDetached(cipher, iv, salt);
+                ReadLegacyStream(stream);
+            }
+
+            Assert.AreEqual(3, warnings.Count, "blob, separately stored parameters and stream each warn once");
+            StringAssert.Contains(warnings[0].Text, nameof(ReadLegacyBlob));
+            StringAssert.Contains(warnings[1].Text, nameof(ReadLegacyDetached));
+            StringAssert.Contains(warnings[2].Text, nameof(ReadLegacyStream));
+            Assert.IsTrue(warnings.All(w => w.Context == "ITVComponents.Security.AesEncryptor"), "fixed category a host can filter for");
+        }
+
+        [TestMethod]
+        public void Reading_Version_2_Does_Not_Warn()
+        {
+            var warnings = 0;
+            using (LogEnvironment.SetTemporaryLogHook((debug, text, severity, context) =>
+                   {
+                       if (text.Contains("legacy format"))
+                       {
+                           warnings++;
+                       }
+                   }))
+            {
+                AesEncryptor.Decrypt(AesEncryptor.Encrypt("new", Encoding.UTF32.GetString(Passphrase)), Passphrase);
+                AesEncryptor.Decrypt(AesEncryptor.EncryptWithKey(Encoding.UTF8.GetBytes("new"), Key), Key);
+            }
+
+            Assert.AreEqual(0, warnings);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ReadLegacyBlob(byte[] blob) => AesEncryptor.Decrypt(blob, Passphrase);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ReadLegacyDetached(byte[] cipher, byte[] iv, byte[] salt) => AesEncryptor.Decrypt(cipher, Passphrase, iv, salt);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ReadLegacyStream(byte[] stream)
+        {
+            using var reader = AesEncryptor.GetDecryptStream(new MemoryStream(stream), Passphrase, true);
+            reader.CopyTo(Stream.Null);
+        }
+
+        [TestMethod]
         public void Every_Failure_Is_The_Same_Exception()
         {
             var encrypted = AesEncryptor.Encrypt(Encoding.UTF8.GetBytes("secret value"), Passphrase);

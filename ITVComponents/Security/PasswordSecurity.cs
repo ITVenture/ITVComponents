@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
+using ITVComponents.Helpers;
 using ITVComponents.Logging;
 
 namespace ITVComponents.Security
@@ -35,6 +36,13 @@ namespace ITVComponents.Security
         /// Gets a value indicating whether Passwordsecurity was initialized
         /// </summary>
         public static bool Initialized => initialized;
+
+        /// <summary>
+        /// Gets a value indicating whether values are protected with AES (<see cref="InitializeAes"/>). False means DPAPI
+        /// (<see cref="Initialize"/>, or nothing initialized yet): bound to the machine or user, Windows only, and the
+        /// current AES format does not apply.
+        /// </summary>
+        public static bool UsesAes => useAes;
         
         /// <summary>
         /// Initializes the security module with a specific entropy
@@ -313,8 +321,10 @@ namespace ITVComponents.Security
 
                 return ToSecureString(encryptedData.Substring(6));
             }
-            catch
+            catch (Exception ex)
             {
+                // The callers expect an empty value for anything that cannot be read - but not silently.
+                LogEnvironment.LogEvent($"A value protected with DPAPI could not be decrypted; an empty value is used instead. Was it protected on another machine, by another user or with another entropy? {ex.OutlineException()}", LogSeverity.Error);
                 return new SecureString();
             }
         }

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using ITVComponents.Helpers;
 using ITVComponents.Threading;
@@ -13,7 +14,10 @@ namespace ITVComponents.WebCoreToolkit.Logging
 {
     internal class GlobalLogConfiguration:IGlobalLogConfiguration
     {
-        private int globalDisable = 0;
+        // Paused only for the flow that flushes the events (ToolkitLogProvider.DumpEvents), so what the log backend itself
+        // logs while saving does not loop back. It was a field shared by all threads: every message logged anywhere during
+        // a flush was dropped - a one-time warning then never showed up at all.
+        private readonly AsyncLocal<int> globalDisable = new AsyncLocal<int>();
         private int[] enabledLogLevels;
         private ConcurrentDictionary<LogLevel, string[]> logFilters = new ConcurrentDictionary<LogLevel, string[]>();
         private bool throttleDuplicates = true;
@@ -91,7 +95,7 @@ namespace ITVComponents.WebCoreToolkit.Logging
             {
                 tmp = enabledLogLevels;
                 logFilters.TryGetValue(logLevel, out cat);
-                globalDisabled = globalDisable != 0;
+                globalDisabled = globalDisable.Value != 0;
             }
             if (!globalDisabled || ignoreGlobalDisable)
             {
@@ -157,7 +161,7 @@ namespace ITVComponents.WebCoreToolkit.Logging
                 lock (parent.modLock)
                 {
                     this.parent = parent;
-                    parent.globalDisable++;
+                    parent.globalDisable.Value++;
                 }
             }
             public void Dispose()
@@ -166,7 +170,7 @@ namespace ITVComponents.WebCoreToolkit.Logging
                 {
                     if (!disposed)
                     {
-                        parent.globalDisable--;
+                        parent.globalDisable.Value--;
                         disposed = true;
                     }
                 }

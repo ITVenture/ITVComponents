@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using ITVComponents.Security;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.DependencyInjection;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Models;
 using ITVComponents.WebCoreToolkit.Security;
@@ -39,6 +40,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Sec
 
         private void Run(CancellationToken stoppingToken)
         {
+            ReportPasswordSecurity();
             try
             {
                 using var scope = scopeFactory.CreateScope();
@@ -59,6 +61,26 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Sec
             catch (Exception ex)
             {
                 logger.LogError(ex, "Protecting the tenant keys with the application key failed; they stay in plain text and it is retried on the next start. Check that the column Tenants.TenantPassword has 512 characters (guide §127) and that PasswordSecurity is configured.");
+            }
+        }
+
+        /// <summary>
+        /// Says on start which protection the application key uses. Without AES, PasswordSecurity runs on DPAPI: the
+        /// current AES format (guide §126) does not apply, and nothing reports values in the old format.
+        /// </summary>
+        private void ReportPasswordSecurity()
+        {
+            if (!PasswordSecurity.Initialized)
+            {
+                logger.LogWarning("PasswordSecurity is not initialized. Values are protected with DPAPI and the default parameters as soon as they are used; call PasswordSecurity.InitializeAes before the host starts to use AES.");
+            }
+            else if (!PasswordSecurity.UsesAes)
+            {
+                logger.LogWarning("PasswordSecurity is initialized with DPAPI (Initialize), not with AES (InitializeAes). Protected values are bound to this machine or user, and the current AES format does not apply.");
+            }
+            else
+            {
+                logger.LogInformation("PasswordSecurity protects values with AES.");
             }
         }
     }

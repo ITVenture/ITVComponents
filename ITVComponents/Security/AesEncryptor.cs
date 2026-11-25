@@ -68,11 +68,6 @@ namespace ITVComponents.Security
                 throw AesFormatV2.DecryptionFailed(ex);
             }
 
-            if (IsLegacyFormat(raw))
-            {
-                LegacyFormatWarning.Report();
-            }
-
             byte[] pre = Encoding.UTF8.GetPreamble();
             int offset = 0;
             var retVal = Decrypt(raw, entropy);
@@ -348,6 +343,8 @@ namespace ITVComponents.Security
 
         private static Stream LegacyDecryptStream(Stream source, byte[] entropy, byte[] initializationVector, byte[] salt, bool leaveOpen)
         {
+            // Every way of reading version 1 ends here: strings, blobs, separately stored parameters and streams.
+            LegacyFormatWarning.Report();
             using (var asm = Aes.Create())
             {
                 // PBKDF2 with SHA-1, 10000 iterations, 32 bytes: the parameters of the existing data - they must not change.
@@ -444,11 +441,14 @@ namespace ITVComponents.Security
         }
 
         /// <summary>
-        /// Warns when a string in format version 1 is read - once per calling place and process, with the stack trace, so
-        /// an integrator can find the value and encrypt it again.
+        /// Warns when a value or stream in format version 1 is read - once per calling place and process, with the stack
+        /// trace, so an integrator can find the value and encrypt it again.
         /// </summary>
         private static class LegacyFormatWarning
         {
+            /// <summary>Fixed log category, so a host can filter for it.</summary>
+            public const string Category = "ITVComponents.Security.AesEncryptor";
+
             private static readonly ConcurrentDictionary<string, byte> Reported = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
             public static void Report()
@@ -460,14 +460,24 @@ namespace ITVComponents.Security
                     .Take(6)
                     .Select(m => $"{m.DeclaringType.FullName}.{m.Name}");
                 string place = string.Join("|", callers);
-                if (Reported.TryAdd(place, 0))
+                if (Reported.ContainsKey(place))
                 {
-                    LogEnvironment.LogEvent(
-                        "An encrypted value was read in the legacy format (AES-CBC without authentication, PBKDF2-SHA1 with " +
-                        "10000 rounds). Encrypt it again to store it in the current format. This is reported once per " +
-                        $"calling place. Read at:{Environment.NewLine}{trace}",
-                        LogSeverity.Warning);
+                    return;
                 }
+
+                // A value read before any log target is registered (early in the start, e.g. a decrypted configuration
+                // value) would use up the one report of its place without anyone seeing it. The place is only marked
+                // as reported once somebody listens.
+                if (LogEnvironment.HasListeners && !Reported.TryAdd(place, 0))
+                {
+                    return;
+                }
+
+                LogEnvironment.LogEvent(
+                    "An encrypted value was read in the legacy format (AES-CBC without authentication, PBKDF2-SHA1 with " +
+                    "10000 rounds). Encrypt it again to store it in the current format. This is reported once per " +
+                    $"calling place. Read at:{Environment.NewLine}{trace}",
+                    LogSeverity.Warning, Category);
             }
         }
     }

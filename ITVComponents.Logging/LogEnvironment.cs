@@ -43,6 +43,26 @@ namespace ITVComponents.Logging
         private static readonly ConcurrentDictionary<object, byte> failingTargets = new ConcurrentDictionary<object, byte>();
 
         /// <summary>
+        /// Whether a message logged now reaches anybody: a registered log target or a temporary hook on the current thread.
+        /// Early in the start of a host there is none yet; a one-time message should then be repeated later.
+        /// </summary>
+        public static bool HasListeners
+        {
+            get
+            {
+                if (currentThreadHook.IsValueCreated && currentThreadHook.Value != null)
+                {
+                    return true;
+                }
+
+                lock (logTargets)
+                {
+                    return logTargets.Count != 0;
+                }
+            }
+        }
+
+        /// <summary>
         /// Sets a Log-hook for the current thread without having to implement a LogWriter
         /// </summary>
         /// <param name="hook">the hook callback that will receive all log-messages</param>
