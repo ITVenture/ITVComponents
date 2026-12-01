@@ -154,6 +154,17 @@ namespace ITVComponents.NewtonsoftJson
             WriteObject(value, serializer, ofs);
         }
 
+        public void WriteObject<TProtocol>(TProtocol value, SerializationTypingMode typingMode, TextWriter targetWriter,
+            bool preserveReferences, bool useCamelCase)
+        {
+            ArgumentNullException.ThrowIfNull(targetWriter);
+            var strong = IsStrongTyped(typingMode);
+            var settings = GetSerializer(strong, preserveReferences, useCamelCase);
+            // Newtonsoft writes through the TextWriter itself, so its NewLine applies as in 4.x.
+            var serializer = JsonSerializer.Create(settings);
+            serializer.Serialize(targetWriter, value, typeof(TProtocol));
+        }
+
         public void WriteObject<TProtocol, TSerializerOptions>(TProtocol value, TSerializerOptions options, string fileName) where TSerializerOptions : class
         {
             var ofs = new FileStream(fileName, FileMode.Create, FileAccess.Write);

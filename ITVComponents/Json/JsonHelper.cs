@@ -163,6 +163,21 @@ namespace ITVComponents.Json
             Strategy<IJsonStrategy>(strategy).WriteObject(value, typingMode, fileName, preserveReferences, useCamelCase);
         }
 
+        /// <summary>
+        /// Writes an object to a TextWriter. Indented output uses the writer's NewLine (e.g. "\n" for files read by
+        /// other systems) instead of Environment.NewLine. The writer is neither flushed nor disposed.
+        /// </summary>
+        /// <param name="value">the value to serialize</param>
+        /// <param name="typingMode">the typing-mode to use for serialization</param>
+        /// <param name="targetWriter">the writer that receives the json; its NewLine must be "\n" or "\r\n"</param>
+        /// <param name="preserveReferences">indicates whether to keep the object references in the serialized string</param>
+        /// <param name="useCamelCase">indicates whether to use camelCase notation for properties</param>
+        public static void WriteObject<TProtocol>(TProtocol value, SerializationTypingMode typingMode, TextWriter targetWriter,
+            bool preserveReferences = false, bool useCamelCase = false, string strategy = null)
+        {
+            Strategy<IJsonStrategy>(strategy).WriteObject(value, typingMode, targetWriter, preserveReferences, useCamelCase);
+        }
+
         public static void WriteObject<TProtocol, TSerializerOptions>(TProtocol value, TSerializerOptions options, string fileName, string strategy = null) where TSerializerOptions:class
         {
             Strategy<IJsonStrategy>(strategy).WriteObject(value, options, fileName);

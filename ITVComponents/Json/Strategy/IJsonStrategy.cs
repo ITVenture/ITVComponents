@@ -31,6 +31,13 @@ namespace ITVComponents.Json.Strategy
         void WriteObject<TProtocol>(TProtocol value, SerializationTypingMode typingMode, string fileName,
             bool preserveReferences, bool useCamelCase);
 
+        /// <summary>
+        /// Writes the value to a TextWriter. Indented output uses the writer's <see cref="TextWriter.NewLine"/> instead
+        /// of <see cref="Environment.NewLine"/>; the writer is neither flushed nor disposed.
+        /// </summary>
+        void WriteObject<TProtocol>(TProtocol value, SerializationTypingMode typingMode, TextWriter targetWriter,
+            bool preserveReferences, bool useCamelCase);
+
         void WriteObject<TProtocol, TSerializerOptions>(TProtocol value, TSerializerOptions options, string fileName)
             where TSerializerOptions : class;
 

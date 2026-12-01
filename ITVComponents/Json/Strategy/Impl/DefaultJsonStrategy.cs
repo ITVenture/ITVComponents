@@ -7,10 +7,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using System.Text.Unicode;
 using System.Threading.Tasks;
 
 namespace ITVComponents.Json.Strategy.Impl
@@ -26,6 +28,12 @@ namespace ITVComponents.Json.Strategy.Impl
         private volatile JsonSerializerOptions strongTypedSerializerSettingsWithReferences;
 
         private readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+
+        /// <summary>
+        /// Writes non-ASCII text (umlauts etc.) raw, as Newtonsoft did under 4.x - files are read by other systems.
+        /// HTML-sensitive characters (&amp;, &lt;, &gt;, ', ") stay escaped, so the output remains safe inside HTML.
+        /// </summary>
+        private static readonly JavaScriptEncoder OutputEncoder = JavaScriptEncoder.Create(UnicodeRanges.All);
 
         /// <summary>
         /// Serializer-settings configuring newtonsoft to type-full-qualify each serialized object
@@ -215,8 +223,25 @@ namespace ITVComponents.Json.Strategy.Impl
         public void WriteObject<TProto>(TProto value, SerializationTypingMode typingMode, Stream targetStream, bool preserveReferences, bool useCamelCase)
         {
             var basicSettings = GetSerializer(typingMode, preserveReferences, useCamelCase);
-            //serializer.Encoder = JavaScriptEncoder.;
             Serialize(value, basicSettings, targetStream);
+        }
+
+        public void WriteObject<TProtocol>(TProtocol value, SerializationTypingMode typingMode, TextWriter targetWriter,
+            bool preserveReferences, bool useCamelCase)
+        {
+            ArgumentNullException.ThrowIfNull(targetWriter);
+            var newLine = targetWriter.NewLine;
+            if (newLine != "\n" && newLine != "\r\n")
+            {
+                // System.Text.Json only writes these two; fail before anything reaches the writer.
+                throw new NotSupportedException(
+                    $"The NewLine of the target writer must be \"\\n\" or \"\\r\\n\" (was \"{newLine.Replace("\r", "\\r").Replace("\n", "\\n")}\").");
+            }
+
+            // GetSerializer hands out a copy, so the shared options stay untouched.
+            var basicSettings = GetSerializer(typingMode, preserveReferences, useCamelCase);
+            basicSettings.NewLine = newLine;
+            targetWriter.Write(Serialize(value, basicSettings));
         }
 
         public void WriteObject<TProtocol>(TProtocol value, SerializationTypingMode typingMode, string fileName,
@@ -530,6 +555,7 @@ namespace ITVComponents.Json.Strategy.Impl
                 UnknownTypeHandling = JsonUnknownTypeHandling.JsonNode,
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
                 WriteIndented = true,
+                Encoder = OutputEncoder,
                 // Discriminators and $id/$ref need not be the first properties (hand-written JSON, other writers).
                 AllowOutOfOrderMetadataProperties = true,
             };
@@ -566,6 +592,7 @@ namespace ITVComponents.Json.Strategy.Impl
                 UnknownTypeHandling = JsonUnknownTypeHandling.JsonNode,
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
                 WriteIndented = true,
+                Encoder = OutputEncoder,
                 AllowOutOfOrderMetadataProperties = true,
             };
 
