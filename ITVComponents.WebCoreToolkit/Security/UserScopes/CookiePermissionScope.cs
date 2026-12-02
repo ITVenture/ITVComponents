@@ -66,7 +66,7 @@ namespace ITVComponents.WebCoreToolkit.Security.UserScopes
         /// <inheritdoc/>
         protected override bool IsTokenStale(UserScope token)
         {
-            return DateTime.Now.Subtract(token.Created).TotalMinutes > options.Value.CoookieRenewalMinutes;
+            return DateTime.Now.Subtract(token.Created).TotalMinutes > options.Value.CookieRenewalMinutes;
         }
 
         /// <inheritdoc/>
@@ -77,7 +77,7 @@ namespace ITVComponents.WebCoreToolkit.Security.UserScopes
                 token.CompressToken(true, opt.EncryptCookie, useHighCompression: true),
                 new CookieOptions
                 {
-                    Expires = new DateTimeOffset(DateTime.Now.AddMinutes(opt.CoookieRenewalMinutes * 3))
+                    Expires = new DateTimeOffset(DateTime.Now.AddMinutes(opt.CookieRenewalMinutes * 3))
                 });
         }
     }

@@ -157,7 +157,23 @@ bzw. `ToJson(value, mode, null)`. Details: `Migration-Future_10-MLM.md` §125.
 - **Typen, die in der Datenbank liegen**, mit `JsonHelper.RegisterManualType<T>("kurzname")` anmelden. Sonst steht
   der Typname im JSON und bricht beim nächsten Umzug der Klasse oder Assembly (siehe Abschnitt 1).
 
-## 8. Behoben, ohne Aufwand beim Konsumenten
+## 8. `CookieScopeOptions`: Erneuerung in Minuten statt Tagen
+
+`CookieScopeOptions.CookieRenewalDays` (3.x) heisst jetzt `CookieRenewalMinutes` (Standard: 30). Der Compiler meldet
+nur den Namen (`CS1061`), **nicht die Einheit**: Wer den Namen ersetzt und den Wert behält, erneuert den Scope-Cookie
+alle 5 Minuten statt alle 5 Tage. Den Wert mit 1440 multiplizieren:
+
+```csharp
+services.UseCookiePermissionScope(options =>
+{
+    options.CookieRenewalMinutes = 5 * 24 * 60;   // vorher: options.CookieRenewalDays = 5;
+});
+```
+
+Der Cookie selbst läuft nach dem Dreifachen dieses Werts ab. Frühe 5.0-PRE-Pakete hatten den Namen mit einem
+Tippfehler (`CoookieRenewalMinutes`); wer ihn übernommen hat, korrigiert ihn ebenfalls.
+
+## 9. Behoben, ohne Aufwand beim Konsumenten
 
 - **`ChildTenantsWith` und `TenantNameLower`** (Issue ESAG ChildTenantsWith): Die Prozeduren bestimmen nur noch,
   welche Mandanten gelten. Die Zeilen kommen aus dem Modell. Es braucht **keine** Migration, und eine

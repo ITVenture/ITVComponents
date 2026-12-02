@@ -18,6 +18,10 @@ namespace ITVComponents.WebCoreToolkit.Security.UserScopes
         /// </summary>
         public Func<IContextUserProvider, ScopeInfo[], string> DefaultScopeExpression { get;set; }
 
-        public int CoookieRenewalMinutes { get; set; } = 30;
+        /// <summary>
+        /// Age in minutes after which the scope cookie is rebuilt; the cookie itself expires after three times
+        /// this value. Replaces the former <c>CookieRenewalDays</c> (3.x) – note the unit change.
+        /// </summary>
+        public int CookieRenewalMinutes { get; set; } = 30;
     }
 }
