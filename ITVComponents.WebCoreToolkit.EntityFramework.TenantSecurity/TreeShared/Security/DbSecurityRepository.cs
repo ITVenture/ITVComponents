@@ -2091,8 +2091,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
                     Value = !string.IsNullOrEmpty(map.OutgoingClaimValue) ? original.FormatText(map.OutgoingClaimValue) : ""
                 };
             }
-            catch
+            catch (Exception ex)
             {
+                // The user keeps the other claims; only this mapped claim is missing. Claim values are left out of
+                // the message because they may carry personal data.
+                logger.LogError(ex, "Claim mapping '{OutgoingClaimName}' could not be applied to incoming claim '{IncomingClaimType}'; the mapped claim is not added to the user.", map.OutgoingClaimName, original.Type);
             }
 
             return null;
