@@ -2,6 +2,13 @@
 @using System.Globalization
 @using System.Collections.Generic
 @using System.Linq
+@using System.Net.Mail
+@using System.Text.Encodings.Web
+@using System.Text.Json
+@using System.Text.RegularExpressions
+@using System.Text.Unicode
+@using Microsoft.Extensions.Logging
+@inject ILogger<DeclaredFieldsForm> Logger
 
 @*
     Rendert eine Feld-Deklaration (DeclaredField) als Maske und sammelt das Ergebnis ein - OHNE zu wissen,
@@ -16,9 +23,7 @@
 <MudGrid Spacing="2">
     @foreach (DeclaredField field in VisibleFields)
     {
-        @* Datum+Uhrzeit bekommt die volle Breite: zwei Waehler nebeneinander in einer halben Spalte
-           waeren auf jedem zweiten Bildschirm zu eng. *@
-        <MudItem xs="12" sm="@(field.Kind is DeclaredFieldKind.MultilineText or DeclaredFieldKind.DateTime ? 12 : 6)">
+        <MudItem xs="12" sm="@ColumnSpan(field)">
             @if (field.ReadOnly)
             {
                 <MudField Label="@Label(field)" Variant="Variant.Text" Disabled="true">
@@ -30,14 +35,22 @@
                 <MudTextField T="string" Label="@Label(field)" Lines="4"
                               HelperText="@Help(field)"
                               Required="@field.Required"
+                              MaxLength="@MaxLengthOf(field)"
+                              Counter="@field.MaxLength"
+                              Error="@HasError(field)"
+                              ErrorText="@ErrorText(field)"
                               Value="@AsString(field)"
                               ValueChanged="@(v => Set(field, v))" />
             }
             else if (field.Kind == DeclaredFieldKind.Number)
             {
+                @* Min/Max bewusst nicht an den Regler: der setzte einen Wert ausserhalb still auf den Rand.
+                   Die Pruefung meldet ihn stattdessen. *@
                 <MudNumericField T="decimal?" Label="@Label(field)"
                                  HelperText="@Help(field)"
                                  Required="@field.Required"
+                                 Error="@HasError(field)"
+                                 ErrorText="@ErrorText(field)"
                                  Value="@AsDecimal(field)"
                                  ValueChanged="@(v => Set(field, v))" />
             }
@@ -52,6 +65,10 @@
                 <MudDatePicker Label="@Label(field)"
                                HelperText="@Help(field)"
                                Required="@field.Required"
+                               MinDate="@field.MinDate?.Date"
+                               MaxDate="@field.MaxDate?.Date"
+                               Error="@HasError(field)"
+                               ErrorText="@ErrorText(field)"
                                Date="@AsDate(field)"
                                DateChanged="@(d => Set(field, d))" />
             }
@@ -63,6 +80,10 @@
                     <MudDatePicker Label="@Label(field)"
                                    HelperText="@Help(field)"
                                    Required="@field.Required"
+                                   MinDate="@field.MinDate?.Date"
+                                   MaxDate="@field.MaxDate?.Date"
+                                   Error="@HasError(field)"
+                                   ErrorText="@ErrorText(field)"
                                    Date="@AsDate(field)"
                                    DateChanged="@(d => SetDatePart(field, d))"
                                    Class="flex-grow-1" />
@@ -79,6 +100,8 @@
                 <MudSelect T="string" Label="@Label(field)"
                            HelperText="@Help(field)"
                            Required="@field.Required"
+                           Error="@HasError(field)"
+                           ErrorText="@ErrorText(field)"
                            Value="@AsString(field)"
                            ValueChanged="@(v => Set(field, v))">
                     @foreach (DeclaredChoice choice in field.Choices ?? new List<DeclaredChoice>())
@@ -87,11 +110,33 @@
                     }
                 </MudSelect>
             }
+            else if (field.Kind == DeclaredFieldKind.MultiChoice)
+            {
+                <MudSelect T="string" Label="@Label(field)" MultiSelection="true"
+                           HelperText="@Help(field)"
+                           Required="@field.Required"
+                           Error="@HasError(field)"
+                           ErrorText="@ErrorText(field)"
+                           ToStringFunc="@(v => ChoiceLabelOf(field, v))"
+                           SelectedValues="@AsList(field)"
+                           SelectedValuesChanged="@(v => SetList(field, v))">
+                    @foreach (DeclaredChoice choice in field.Choices ?? new List<DeclaredChoice>())
+                    {
+                        <MudSelectItem T="string" Value="@choice.Value">@ChoiceLabel(choice)</MudSelectItem>
+                    }
+                </MudSelect>
+            }
             else
             {
+                @* Text, E-Mail, Telefon, URL: dasselbe Feld, nur mit der Tastatur, die zur Eingabe passt. *@
                 <MudTextField T="string" Label="@Label(field)"
                               HelperText="@Help(field)"
                               Required="@field.Required"
+                              InputType="@InputTypeOf(field)"
+                              MaxLength="@MaxLengthOf(field)"
+                              Counter="@field.MaxLength"
+                              Error="@HasError(field)"
+                              ErrorText="@ErrorText(field)"
                               Value="@AsString(field)"
                               ValueChanged="@(v => Set(field, v))" />
             }
@@ -163,6 +208,33 @@
     [Parameter] public string? TimeText { get; set; }
 
     /// <summary>
+    /// Die Meldung ueber der Maske, wenn Werte gegen eine Pruefregel verstossen. Die Namen der Felder
+    /// werden angehaengt, der Grund steht am Feld selbst.
+    /// </summary>
+    [Parameter] public string? InvalidFieldMessage { get; set; }
+
+    /// <summary>Am Feld, wenn ein Text zu lang ist. <c>{0}</c> = die Hoechstzahl Zeichen.</summary>
+    [Parameter] public string? TooLongMessage { get; set; }
+
+    /// <summary>Am Feld, wenn eine Zahl oder ein Datum zu klein ist. <c>{0}</c> = der kleinste Wert.</summary>
+    [Parameter] public string? BelowMinimumMessage { get; set; }
+
+    /// <summary>Am Feld, wenn eine Zahl oder ein Datum zu gross ist. <c>{0}</c> = der groesste Wert.</summary>
+    [Parameter] public string? AboveMaximumMessage { get; set; }
+
+    /// <summary>
+    /// Am Feld, wenn E-Mail, Telefon, URL, Zahl oder Datum nicht lesbar sind oder der Wert nicht auf das
+    /// Muster passt und das Feld keine eigene <see cref="DeclaredField.PatternMessage"/> hat.
+    /// </summary>
+    [Parameter] public string? InvalidFormatMessage { get; set; }
+
+    /// <summary>
+    /// Am Feld, wenn sich seine Pruefregel nicht anwenden laesst (ungueltiges Muster, Zeitlimit). Das ist
+    /// ein Fehler der Definition, nicht der Eingabe, und wird protokolliert.
+    /// </summary>
+    [Parameter] public string? InvalidRuleMessage { get; set; }
+
+    /// <summary>
     /// Meldet jede Eingabe (Feldname, neuer Wert) - fuer Masken, deren Auswahl von einem anderen Feld abhaengt.
     /// </summary>
     [Parameter] public EventCallback<KeyValuePair<string, object?>> FieldChanged { get; set; }
@@ -179,6 +251,22 @@
     /// </para>
     /// </summary>
     private readonly Dictionary<string, TimeSpan?> timeParts = new(StringComparer.Ordinal);
+
+    /// <summary>Der Grund je Feld aus der letzten Pruefung; eine Eingabe im Feld loescht ihn.</summary>
+    private readonly Dictionary<string, string> fieldErrors = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Die gebauten Muster. Null = ungueltig; so wird ein ungueltiges Muster genau einmal protokolliert
+    /// und nicht bei jedem Rendern.
+    /// </summary>
+    private readonly Dictionary<(DeclaredFieldPatternSyntax Syntax, string Pattern), Regex?> patterns = new();
+
+    /// <summary>Mehrfachauswahl als Text: rohe Umlaute statt <c>ü</c>, damit das JSON lesbar bleibt.</summary>
+    private static readonly JsonSerializerOptions InvariantListOptions = new()
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+    };
+
     private string? error;
     private bool initialized;
     private string? initializedFor;
@@ -202,13 +290,18 @@
         initializedFor = ResetKey;
         values.Clear();
         timeParts.Clear();
+        fieldErrors.Clear();
         error = null;
 
         foreach (DeclaredField field in VisibleFields)
         {
             if (Prefill is not null && Prefill.TryGetValue(PrefillName(field), out object? prefill))
             {
-                values[field.Name] = prefill;
+                // Eine Mehrfachauswahl einmal hier in eine Liste bringen: dann wird eine unlesbare
+                // Vorbelegung einmal gemeldet und nicht bei jedem Rendern.
+                values[field.Name] = field.Kind == DeclaredFieldKind.MultiChoice && prefill is not null
+                    ? ToList(field, prefill)
+                    : prefill;
             }
             else if (field.Kind == DeclaredFieldKind.Boolean && !field.ReadOnly)
             {
@@ -221,8 +314,9 @@
     }
 
     /// <summary>
-    /// Sammelt das Ergebnis ein und prueft die Pflichtfelder. Liefert false samt angezeigter Meldung,
-    /// wenn etwas fehlt - der Aufrufer schliesst dann nicht ab.
+    /// Sammelt das Ergebnis ein und prueft Pflichtfelder und Pruefregeln. Liefert false samt angezeigter
+    /// Meldung (ueber der Maske und am Feld), wenn etwas fehlt oder nicht passt - der Aufrufer schliesst
+    /// dann nicht ab. Eine Mehrfachauswahl kommt als <c>IReadOnlyList&lt;string&gt;</c>.
     /// </summary>
     public bool TryGetResult(out Dictionary<string, object?> result)
     {
@@ -234,6 +328,12 @@
 
         foreach (DeclaredField field in complete)
         {
+            if (field.Kind == DeclaredFieldKind.MultiChoice)
+            {
+                result[field.Name] = values.ContainsKey(field.Name) ? AsList(field) : null;
+                continue;
+            }
+
             values.TryGetValue(field.Name, out object? value);
             result[field.Name] = value;
         }
@@ -263,16 +363,23 @@
     }
 
     /// <summary>
-    /// Prueft die Pflichtfelder und liefert die Felder, die ins Ergebnis gehoeren. Nur-Anzeige-Felder
-    /// gehen bewusst NICHT ein: sie kommen aus der Vorbelegung und wuerden sonst als "Eingabe"
-    /// zurueckgeschrieben.
+    /// Prueft Pflichtfelder und Pruefregeln und liefert die Felder, die ins Ergebnis gehoeren.
+    /// Nur-Anzeige-Felder gehen bewusst NICHT ein: sie kommen aus der Vorbelegung und wuerden sonst als
+    /// "Eingabe" zurueckgeschrieben.
     /// </summary>
+    /// <remarks>
+    /// Alle Felder werden geprueft, auch wenn schon eines fehlt, damit der Benutzer alle Fehler auf
+    /// einmal sieht. Ein leeres, freiwilliges Feld wird nicht geprueft - auch nicht gegen ein ungueltiges
+    /// Muster: Es gibt nichts, das gegen die Regel verstossen koennte.
+    /// </remarks>
     private bool Collect(out List<DeclaredField> complete)
     {
         complete = new List<DeclaredField>();
         error = null;
+        fieldErrors.Clear();
 
         var missing = new List<string>();
+        var invalid = new List<string>();
         foreach (DeclaredField field in VisibleFields)
         {
             if (field.ReadOnly)
@@ -280,25 +387,260 @@
                 continue;
             }
 
-            values.TryGetValue(field.Name, out object? value);
-            if (field.Required && IsEmpty(value))
+            if (IsEmpty(field))
             {
-                missing.Add(Label(field));
+                if (field.Required)
+                {
+                    missing.Add(Label(field));
+                }
+                else
+                {
+                    complete.Add(field);
+                }
+
+                continue;
+            }
+
+            string? problem = Validate(field);
+            if (problem is not null)
+            {
+                fieldErrors[field.Name] = problem;
+                invalid.Add(Label(field));
                 continue;
             }
 
             complete.Add(field);
         }
 
-        if (missing.Count > 0)
+        if (missing.Count > 0 || invalid.Count > 0)
         {
-            error = $"{RequiredFieldMessage} ({string.Join(", ", missing)})".TrimStart();
+            var messages = new List<string>();
+            if (missing.Count > 0)
+            {
+                messages.Add($"{RequiredFieldMessage} ({string.Join(", ", missing)})".TrimStart());
+            }
+
+            if (invalid.Count > 0)
+            {
+                messages.Add($"{InvalidFieldMessage} ({string.Join(", ", invalid)})".TrimStart());
+            }
+
+            error = string.Join(" ", messages);
             complete.Clear();
             return false;
         }
 
         return true;
     }
+
+    /// <summary>
+    /// Prueft einen ausgefuellten Wert gegen die Regeln seines Feldes. Liefert den Grund oder null.
+    /// </summary>
+    private string? Validate(DeclaredField field)
+    {
+        switch (field.Kind)
+        {
+            case DeclaredFieldKind.Text:
+            case DeclaredFieldKind.MultilineText:
+            case DeclaredFieldKind.Email:
+            case DeclaredFieldKind.Phone:
+            case DeclaredFieldKind.Url:
+                string text = AsString(field) ?? string.Empty;
+                if (field.MaxLength is int maxLength and > 0 && text.Length > maxLength)
+                {
+                    return Format(TooLongMessage ?? "At most {0} characters.", maxLength.ToString(CultureInfo.CurrentCulture));
+                }
+
+                bool wellFormed = field.Kind switch
+                {
+                    DeclaredFieldKind.Email => IsEmail(text),
+                    DeclaredFieldKind.Phone => IsPhone(text),
+                    DeclaredFieldKind.Url => IsUrl(text),
+                    _ => true
+                };
+                if (!wellFormed)
+                {
+                    return InvalidFormatMessage ?? "Invalid format.";
+                }
+
+                break;
+            // Unlesbare Zahlen und Daten gelten nur dort als Fehler, wo eine Grenze sie lesen muss. Ohne
+            // Grenze bleibt es beim bisherigen Verhalten der Maske.
+            case DeclaredFieldKind.Number when field.Min is not null || field.Max is not null:
+                if (AsDecimal(field) is not decimal number)
+                {
+                    return InvalidFormatMessage ?? "Invalid format.";
+                }
+
+                if (field.Min is decimal min && number < min)
+                {
+                    return Format(BelowMinimumMessage ?? "At least {0}.", min.ToString(CultureInfo.CurrentCulture));
+                }
+
+                if (field.Max is decimal max && number > max)
+                {
+                    return Format(AboveMaximumMessage ?? "At most {0}.", max.ToString(CultureInfo.CurrentCulture));
+                }
+
+                break;
+            case DeclaredFieldKind.Date when field.MinDate is not null || field.MaxDate is not null:
+            case DeclaredFieldKind.DateTime when field.MinDate is not null || field.MaxDate is not null:
+                if (AsDate(field) is not DateTime date)
+                {
+                    return InvalidFormatMessage ?? "Invalid format.";
+                }
+
+                // Bei einem reinen Datum zaehlt nur der Tag: eine Grenze "heute 14:00" schloesse sonst
+                // den heutigen Tag aus, obwohl er erlaubt sein soll.
+                bool dateOnly = field.Kind == DeclaredFieldKind.Date;
+                string format = dateOnly ? "d" : "g";
+                if (field.MinDate is DateTime minDate && (dateOnly ? date.Date < minDate.Date : date < minDate))
+                {
+                    return Format(BelowMinimumMessage ?? "At least {0}.", minDate.ToString(format, CultureInfo.CurrentCulture));
+                }
+
+                if (field.MaxDate is DateTime maxDate && (dateOnly ? date.Date > maxDate.Date : date > maxDate))
+                {
+                    return Format(AboveMaximumMessage ?? "At most {0}.", maxDate.ToString(format, CultureInfo.CurrentCulture));
+                }
+
+                break;
+        }
+
+        return ValidatePattern(field);
+    }
+
+    /// <summary>
+    /// Prueft den invarianten Wert gegen <see cref="DeclaredField.Pattern"/>.
+    /// </summary>
+    private string? ValidatePattern(DeclaredField field)
+    {
+        if (!HasPattern(field))
+        {
+            return null;
+        }
+
+        Regex? regex = PatternOf(field);
+        if (regex is null)
+        {
+            return InvalidRuleText;
+        }
+
+        try
+        {
+            return DeclaredFieldPattern.IsMatch(regex, InvariantValue(field) ?? string.Empty)
+                ? null
+                : string.IsNullOrWhiteSpace(field.PatternMessage)
+                    ? InvalidFormatMessage ?? "Invalid format."
+                    : Translate(field.PatternMessage) ?? field.PatternMessage;
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            // Der Wert bleibt aus dem Log: er kann Personendaten enthalten. Feld und Muster genuegen, um die
+            // Regel zu finden, die zurueckgesetzt werden muss.
+            Logger.LogError(ex, "The validation pattern of field '{FieldName}' ({PatternSyntax}) '{Pattern}' exceeded its time limit; the field is marked as invalid.",
+                field.Name, field.PatternSyntax, field.Pattern);
+            return InvalidRuleText;
+        }
+    }
+
+    private static bool HasPattern(DeclaredField field)
+        => !string.IsNullOrEmpty(field.Pattern)
+           && field.Kind is not (DeclaredFieldKind.Boolean or DeclaredFieldKind.MultiChoice);
+
+    /// <summary>Das gebaute Muster des Feldes oder null, wenn es ungueltig ist (dann einmal protokolliert).</summary>
+    private Regex? PatternOf(DeclaredField field)
+    {
+        var key = (field.PatternSyntax, field.Pattern!);
+        if (patterns.TryGetValue(key, out Regex? cached))
+        {
+            return cached;
+        }
+
+        Regex? regex = null;
+        try
+        {
+            regex = DeclaredFieldPattern.Create(field.Pattern!, field.PatternSyntax);
+        }
+        catch (ArgumentException ex)
+        {
+            Logger.LogError(ex, "The validation pattern of field '{FieldName}' ({PatternSyntax}) '{Pattern}' is invalid; the field is marked as invalid.",
+                field.Name, field.PatternSyntax, field.Pattern);
+        }
+
+        patterns[key] = regex;
+        return regex;
+    }
+
+    /// <summary>Steht am Feld eine Pruefregel, die sich nicht anwenden laesst?</summary>
+    private bool HasBrokenRule(DeclaredField field)
+        => HasPattern(field) && PatternOf(field) is null;
+
+    private string InvalidRuleText => InvalidRuleMessage ?? "The validation rule of this field is invalid.";
+
+    private bool HasError(DeclaredField field)
+        => fieldErrors.ContainsKey(field.Name) || HasBrokenRule(field);
+
+    private string? ErrorText(DeclaredField field)
+        => fieldErrors.TryGetValue(field.Name, out string? text)
+            ? text
+            : HasBrokenRule(field) ? InvalidRuleText : null;
+
+    /// <summary>Setzt den Wert ein, ohne <c>string.Format</c>: ein Text mit anderen Klammern liefe sonst in eine Ausnahme.</summary>
+    private static string Format(string message, string value)
+        => message.Replace("{0}", value, StringComparison.Ordinal);
+
+    private static bool IsEmail(string value)
+    {
+        string trimmed = value.Trim();
+        // Nur eine nackte Adresse: "Name <a@b.ch>" oder mehrere Adressen gelten nicht.
+        return MailAddress.TryCreate(trimmed, out MailAddress? address)
+               && string.Equals(address.Address, trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPhone(string value)
+    {
+        string trimmed = value.Trim();
+        int digits = 0;
+        for (int i = 0; i < trimmed.Length; i++)
+        {
+            char c = trimmed[i];
+            if (c is >= '0' and <= '9')
+            {
+                digits++;
+            }
+            else if (!(c is ' ' or '(' or ')' or '-' or '/' or '.' || (c == '+' && i == 0)))
+            {
+                return false;
+            }
+        }
+
+        return digits >= 3;
+    }
+
+    private static bool IsUrl(string value)
+        => Uri.TryCreate(value.Trim(), UriKind.Absolute, out Uri? uri)
+           && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    private int ColumnSpan(DeclaredField field)
+        => field.ColumnSpan is int span
+            ? Math.Clamp(span, 1, 12)
+            // Datum+Uhrzeit bekommt die volle Breite: zwei Waehler nebeneinander in einer halben Spalte
+            // waeren auf jedem zweiten Bildschirm zu eng.
+            : field.Kind is DeclaredFieldKind.MultilineText or DeclaredFieldKind.DateTime ? 12 : 6;
+
+    /// <summary>Die Vorgabe von MudBlazor, wenn das Feld keine Hoechstlaenge hat.</summary>
+    private static int MaxLengthOf(DeclaredField field)
+        => field.MaxLength is int max and > 0 ? max : 524288;
+
+    private static InputType InputTypeOf(DeclaredField field)
+        => field.Kind switch
+        {
+            DeclaredFieldKind.Email => InputType.Email,
+            DeclaredFieldKind.Phone => InputType.Telephone,
+            DeclaredFieldKind.Url => InputType.Url,
+            _ => InputType.Text
+        };
 
     private string? InvariantValue(DeclaredField field)
     {
@@ -315,12 +657,21 @@
             // Sortierbar, eindeutig und ohne Zeitzonen-Behauptung: es ist die Wanduhrzeit, die jemand
             // eingegeben hat. Ein angehaengtes "Z" waere eine Aussage, die die Maske nicht treffen kann.
             DeclaredFieldKind.DateTime => AsDate(field)?.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
+            DeclaredFieldKind.MultiChoice => JsonSerializer.Serialize(AsList(field), InvariantListOptions),
             _ => value.ToString()
         };
     }
 
-    private static bool IsEmpty(object? value)
-        => value is null || (value is string s && string.IsNullOrWhiteSpace(s));
+    private bool IsEmpty(DeclaredField field)
+    {
+        if (field.Kind == DeclaredFieldKind.MultiChoice)
+        {
+            return AsList(field).Count == 0;
+        }
+
+        values.TryGetValue(field.Name, out object? value);
+        return value is null || (value is string s && string.IsNullOrWhiteSpace(s));
+    }
 
     private static string PrefillName(DeclaredField field)
         => string.IsNullOrWhiteSpace(field.PrefillName) ? field.Name : field.PrefillName!;
@@ -336,12 +687,24 @@
             ? choice.Value ?? string.Empty
             : Translate(choice.Label) ?? choice.Label!;
 
+    /// <summary>Die Beschriftung eines gewaehlten Wertes einer Mehrfachauswahl; unbekannt = der Wert selbst.</summary>
+    private string ChoiceLabelOf(DeclaredField field, string? value)
+    {
+        DeclaredChoice? choice = field.Choices?.FirstOrDefault(c => string.Equals(c.Value, value, StringComparison.Ordinal));
+        return choice is null ? value ?? string.Empty : ChoiceLabel(choice);
+    }
+
     private string? Translate(string? value)
         => TranslateText is null ? value : TranslateText(value);
 
     private string DisplayValue(DeclaredField field)
     {
         object? value = Prefill is not null && Prefill.TryGetValue(PrefillName(field), out object? v) ? v : null;
+        if (field.Kind == DeclaredFieldKind.MultiChoice && value is not null)
+        {
+            return string.Join(", ", ToList(field, value).Select(c => ChoiceLabelOf(field, c)));
+        }
+
         return value switch
         {
             null => string.Empty,
@@ -357,10 +720,61 @@
     private Task Set(DeclaredField field, object? value)
     {
         values[field.Name] = value;
+        fieldErrors.Remove(field.Name);
         error = null;
         return FieldChanged.HasDelegate
             ? FieldChanged.InvokeAsync(new KeyValuePair<string, object?>(field.Name, value))
             : Task.CompletedTask;
+    }
+
+    private Task SetList(DeclaredField field, IEnumerable<string?>? selected)
+        => Set(field, (selected ?? Array.Empty<string?>()).OfType<string>().ToList().AsReadOnly());
+
+    /// <summary>Die gewaehlten Werte einer Mehrfachauswahl, in jeder Form, in der sie hereinkommen koennen.</summary>
+    private IReadOnlyList<string> AsList(DeclaredField field)
+        => values.TryGetValue(field.Name, out object? v) && v is not null ? ToList(field, v) : Array.Empty<string>();
+
+    /// <summary>
+    /// Liest eine Mehrfachauswahl: eine Liste (eigene Eingabe, Aufrufer), eine JSON-Liste als Text oder als
+    /// <see cref="JsonElement"/> (invariant gespeichert), sonst einen einzelnen Wert (etwa eine fruehere
+    /// Einfachauswahl).
+    /// </summary>
+    private IReadOnlyList<string> ToList(DeclaredField field, object value)
+    {
+        switch (value)
+        {
+            case IEnumerable<string> list:
+                return list.Where(n => n is not null).ToList();
+            case JsonElement { ValueKind: JsonValueKind.Array } array:
+                return array.EnumerateArray()
+                    .Select(n => n.ValueKind == JsonValueKind.String ? n.GetString() : n.GetRawText())
+                    .OfType<string>().ToList();
+            case JsonElement { ValueKind: JsonValueKind.String } single:
+                return ToList(field, single.GetString() ?? string.Empty);
+        }
+
+        string raw = value.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return Array.Empty<string>();
+        }
+
+        if (raw.TrimStart().StartsWith('['))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<List<string>>(raw)?.Where(n => n is not null).ToList()
+                       ?? (IReadOnlyList<string>)Array.Empty<string>();
+            }
+            catch (JsonException ex)
+            {
+                // Kein JSON, nur ein Wert mit Klammer am Anfang: als einzelner Wert behalten statt verwerfen.
+                Logger.LogWarning(ex, "The value of multi-choice field '{FieldName}' starts with '[' but is no JSON list of strings; it is kept as a single value.",
+                    field.Name);
+            }
+        }
+
+        return new[] { raw };
     }
 
     /// <summary>
@@ -372,6 +786,7 @@
         values[field.Name] = date is null
             ? null
             : date.Value.Date.Add(TimePart(field) ?? TimeSpan.Zero);
+        fieldErrors.Remove(field.Name);
         error = null;
     }
 
@@ -388,6 +803,7 @@
             values[field.Name] = current.Value.Date.Add(time ?? TimeSpan.Zero);
         }
 
+        fieldErrors.Remove(field.Name);
         error = null;
     }
 

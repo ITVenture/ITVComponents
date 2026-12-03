@@ -10764,3 +10764,59 @@ einmalige Weitergabe), `TenantPathRequestDataTests` (`DefaultContextUserProvider
 `TenantSwitcherTests` (Adressen in Pfad- und Query-Modus, Startseite, Baum, Fehler).
 `ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Test/ClientAppMachineAccessTest.cs`: flaches
 `GetRootTenants` gleich `GetEligibleScopes`, Maschinenzugang, keine Kinder.
+
+## 129. `DeclaredFieldsForm`: Breite, Prüfregeln, Feldarten, Mehrfachauswahl — **kein Schema-Change, additiv**
+
+Aus dem MiniStore-Issue `docs/ISSUE-MiniStore-DeclaredFieldsForm-Layout-Validation.md`. Alle neuen Eigenschaften
+sind optional, ohne sie zeichnet und prüft die Maske wie bisher.
+
+### 129.1 Neu an `DeclaredField`
+
+| Eigenschaft | Wirkung |
+|---|---|
+| `ColumnSpan` | Breite ab `sm` in Spalten von 12, ausserhalb 1–12 auf den Rand gesetzt. Leer = bisherige Regel. |
+| `MaxLength` | Text, Mehrzeilig, E-Mail, Telefon, URL. Begrenzt die Eingabe (mit Zähler) und fängt zu lange Vorbelegungen. |
+| `Min`/`Max` | Zahl. Bewusst nicht am Regler, der einen Wert still auf den Rand setzen würde: Die Prüfung meldet ihn. |
+| `MinDate`/`MaxDate` | Datum (nur der Tag zählt) und Datum+Uhrzeit. Der Kalender sperrt Tage ausserhalb. |
+| `Pattern`, `PatternSyntax`, `PatternMessage` | Muster auf den **ganzen invarianten** Wert, nicht für Ja/Nein und Mehrfachauswahl. Eigene Meldung als Klartext oder Kultur-JSON. |
+
+`PatternSyntax` (Vorgabe `Wildcard`):
+- **`Wildcard`** für Endbenutzer: `*` beliebig viele beliebige Zeichen, `?` genau eines, `#` eine Ziffer 0–9, `@` ein
+  Buchstabe (auch Umlaute) oder eine Ziffer. `\` macht das nächste Zeichen wörtlich (`\#`, `\`). Gross-/Kleinschreibung
+  zählt nicht. Beispiel `CH-####`. Ein Platzhalter-Muster ist nie ungültig.
+- **`Regex`**: .NET-Ausdruck, ebenfalls auf den ganzen Wert. Ein ungültiger Ausdruck markiert das Feld als fehlerhaft
+  (`InvalidRuleMessage`) und steht einmal als Fehler im Log. Ein leeres, freiwilliges Feld blockiert er nicht.
+- Jeder Vergleich läuft mit 250 ms Zeitlimit (`DeclaredFieldPattern.MatchTimeout`). Läuft es ab, gilt die Regel als
+  kaputt: Fehler am Feld und im Log, ohne den Wert.
+- `DeclaredFieldPattern.TryCreate` prüft ein Muster schon im Editor der Felddefinitionen.
+
+### 129.2 Neue Feldarten (am Ende angehängt)
+
+`Email`, `Phone`, `Url` sind Textfelder mit passender Tastatur (`InputType`) und Prüfung: eine nackte Adresse;
+Ziffern, Leerzeichen und `+ ( ) - / .` mit mindestens drei Ziffern; absolute `http`/`https`-Adresse.
+`MultiChoice` liefert in `TryGetResult` eine `IReadOnlyList<string>`, in `TryGetInvariantResult` eine JSON-Liste
+(`["a","ä"]`, Umlaute roh). Als Vorbelegung gehen eine Liste, eine JSON-Liste (Text oder `JsonElement`) oder ein
+einzelner Wert.
+
+`SettingKind` (AgentServices) bleibt bei sieben Arten: Seine Werte sind ein Anfangsstück von `DeclaredFieldKind`, die
+Umwandlung als Zahl bleibt richtig. Die Projektionen von `CustomInfoField` und `UserTaskField` reichen die neuen
+Eigenschaften nicht durch.
+
+### 129.3 Meldungen
+
+Neue Textparameter an `DeclaredFieldsForm`: `InvalidFieldMessage` (über der Maske, Feldnamen angehängt, wie
+`RequiredFieldMessage`), `TooLongMessage`, `BelowMinimumMessage`, `AboveMaximumMessage` (`{0}` = die Grenze),
+`InvalidFormatMessage`, `InvalidRuleMessage`. Ohne Parameter stehen englische Vorgaben da. Die Maske prüft jetzt alle
+Felder auf einmal, statt nach fehlenden Pflichtfeldern aufzuhören.
+
+**Verhalten:** Eine unlesbare Zahl oder ein unlesbares Datum gilt nur dann als Fehler, wenn das Feld eine Grenze hat.
+Ohne Regeln bleibt alles wie bisher.
+
+`DeclaredFieldsForm` injiziert neu `ILogger<DeclaredFieldsForm>`. In bUnit-Tests braucht es dafür `Services.AddLogging()`.
+
+### 129.4 Tests
+
+`ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test`: `DeclaredFieldPatternTest` (Platzhalter, Escape,
+Umlaute/Normalisierung, Regex verankert, ungültige Ausdrücke) und `DeclaredFieldsFormRulesTest` (ungültiges Muster
+markiert und einmal protokolliert, Muster gegen invarianten Wert, Länge, Bereich, Datumsgrenze, E-Mail/Telefon/URL,
+Mehrfachauswahl, Breite, bisheriges Verhalten ohne Regeln).
