@@ -69,43 +69,59 @@ namespace ITVComponents.WebCoreToolkit.Configuration.Impl
             return GetSettingsValue(explicitSettingName);
         }
 
-        /// <summary>
-        /// Sets the value of this settings item
-        /// </summary>
-        /// <param name="newValue">the value to write for the setting represented by this object</param>
-        public void Update(TSettings newValue)
+        /// <inheritdoc />
+        public void Update(TSettings newValue, SettingInheritance inheritance = SettingInheritance.Default)
         {
-            value = null;
-            valueOrDefault = null;
-            var tmp = JsonHelper.ToJson(newValue, SerializationTypingMode.StaticTyping, null);
-            settingsProvider.UpdateJsonSetting(typeName, permissionScope.PermissionPrefix, tmp);
+            Write(typeName, JsonHelper.ToJson(newValue, SerializationTypingMode.StaticTyping, null), inheritance);
+        }
+
+        /// <inheritdoc />
+        public void Update(TSettings newValue, bool useTenantEncryption, SettingInheritance inheritance = SettingInheritance.Default)
+        {
+            Write(typeName, Encrypt(newValue, useTenantEncryption), inheritance);
+        }
+
+        /// <inheritdoc />
+        public void Update(string explicitSettingName, TSettings newValue, SettingInheritance inheritance = SettingInheritance.Default)
+        {
+            Write(explicitSettingName, JsonHelper.ToJson(newValue, SerializationTypingMode.StaticTyping, null), inheritance);
+        }
+
+        /// <inheritdoc />
+        public void Update(string explicitSettingName, TSettings newValue, bool useTenantEncryption, SettingInheritance inheritance = SettingInheritance.Default)
+        {
+            Write(explicitSettingName, Encrypt(newValue, useTenantEncryption), inheritance);
         }
 
         /// <summary>
-        /// Sets the value of this settings item and encrypts string values that are prefixed with "encrypt:"
+        /// Serializes the value and encrypts its "encrypt:"-prefixed string values.
         /// </summary>
-        /// <param name="newValue">the value to write for the setting represented by this object</param>
-        /// <param name="useTenantEncryption">indicates whether to use tenant-driven encryption for writing the settings</param>
-        public void Update(TSettings newValue, bool useTenantEncryption)
+        /// <param name="newValue">the value to serialize</param>
+        /// <param name="useTenantEncryption">true = the key of the current tenant, false = the global key</param>
+        /// <returns>the json to store</returns>
+        /// <remarks>
+        /// The flag chooses the KEY, not whether to encrypt at all - encryption is always asked for by the value
+        /// itself through its "encrypt:" prefix. A null key is what makes the converter use the global one; the
+        /// tenant path, by contrast, refuses to run without a tenant key instead of falling back silently.
+        /// </remarks>
+        private string Encrypt(TSettings newValue, bool useTenantEncryption)
+            => useTenantEncryption
+                ? securityRepo.EncryptJsonObject(newValue, permissionScope.PermissionPrefix)
+                : JsonHelper.EncryptJsonValues(newValue, (byte[])null);
+
+        /// <summary>
+        /// Writes the serialized setting for the current scope and drops the cached value.
+        /// </summary>
+        /// <param name="key">the settings key to write</param>
+        /// <param name="json">the serialized value</param>
+        /// <param name="inheritance">whether a newly created setting is inherited by child tenants</param>
+        private void Write(string key, string json, SettingInheritance inheritance)
         {
+            // Unconditionally, also for an explicit key: that key may well be this type's own, and then the
+            // cached value would be stale. Dropping it is cheaper than reasoning about which key was written.
             value = null;
             valueOrDefault = null;
-            var currentScope = permissionScope.PermissionPrefix;
-            var tmp = securityRepo.EncryptJsonObject(newValue, currentScope);
-            settingsProvider.UpdateJsonSetting(typeName, currentScope, tmp);
-        }
-
-        public void Update(string explicitSettingName, TSettings newValue)
-        {
-            var tmp = JsonHelper.ToJson(newValue, SerializationTypingMode.StaticTyping, null);
-            settingsProvider.UpdateJsonSetting(explicitSettingName, permissionScope.PermissionPrefix, tmp);
-        }
-
-        public void Update(string explicitSettingName, TSettings newValue, bool useTenantEncryption)
-        {
-            var currentScope = permissionScope.PermissionPrefix;
-            var tmp = securityRepo.EncryptJsonObject(newValue, currentScope);
-            settingsProvider.UpdateJsonSetting(explicitSettingName, currentScope, tmp);
+            settingsProvider.UpdateJsonSetting(key, permissionScope.PermissionPrefix, json, inheritance);
         }
 
         /// <summary>

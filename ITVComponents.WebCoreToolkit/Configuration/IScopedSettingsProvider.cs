@@ -33,7 +33,8 @@ namespace ITVComponents.WebCoreToolkit.Configuration
         /// <param name="key">the key of the json setting</param>
         /// <param name="explicitUserScope">the userScope on which to set the value</param>
         /// <param name="value">the new value</param>
-        void UpdateJsonSetting(string key, string explicitUserScope, string value);
+        /// <param name="inheritance">whether the setting, if this write creates it, is inherited by child tenants. An existing setting keeps its flag</param>
+        void UpdateJsonSetting(string key, string explicitUserScope, string value, SettingInheritance inheritance = SettingInheritance.Default);
 
         /// <summary>
         /// Sets the value of this scopedSettings item
@@ -41,6 +42,7 @@ namespace ITVComponents.WebCoreToolkit.Configuration
         /// <param name="key">the key of the literal setting</param>
         /// <param name="explicitUserScope">the explicit userscope on which to write the setting</param>
         /// <param name="value">the value to write</param>
-        void UpdateLiteralSetting(string key, string explicitUserScope,string value);
+        /// <param name="inheritance">whether the setting, if this write creates it, is inherited by child tenants. An existing setting keeps its flag</param>
+        void UpdateLiteralSetting(string key, string explicitUserScope, string value, SettingInheritance inheritance = SettingInheritance.Default);
     }
 }

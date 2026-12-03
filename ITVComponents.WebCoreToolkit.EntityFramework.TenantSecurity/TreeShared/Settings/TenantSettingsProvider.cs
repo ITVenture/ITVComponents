@@ -3,6 +3,7 @@ using System.Linq;
 using ITVComponents.Helpers;
 using ITVComponents.Logging;
 using ITVComponents.WebCoreToolkit.Configuration;
+using ITVComponents.WebCoreToolkit.Security.ComponentTrust;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.DependencyInjection;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Helpers.Models;
@@ -48,15 +49,50 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
         private readonly ILogger logger;
 
         /// <summary>
+        /// Raises the leased context's visibility to the current tenant's ancestors while a setting is read.
+        /// </summary>
+        private readonly ISecurityAccessProvider securityAccessProvider;
+
+        /// <summary>
         /// Initializes a new instance of the TenantSettinsgProvider class
         /// </summary>
         /// <param name="contextFactory">factory yielding a fresh per-operation tenant-settings context</param>
+        /// <param name="securityAccessProvider">raises the context's visibility to the parent tree while reading</param>
         /// <param name="loggerFactory">factory for the logger that explains an empty lookup</param>
-        public TenantSettingsProvider(IToolkitContextFactory contextFactory, ILoggerFactory loggerFactory)
+        public TenantSettingsProvider(IToolkitContextFactory contextFactory, ISecurityAccessProvider securityAccessProvider, ILoggerFactory loggerFactory)
         {
             this.contextFactory = contextFactory;
+            this.securityAccessProvider = securityAccessProvider;
             logger = loggerFactory?.CreateLogger(
                 "ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared.Settings.TenantSettingsProvider");
+        }
+
+        /// <summary>
+        /// Lets the leased context see the current tenant's ANCESTORS for the duration of a read.
+        /// </summary>
+        /// <param name="dbContext">the leased context</param>
+        /// <returns>the trust scope to dispose after the read, or null when the context already sees enough</returns>
+        /// <remarks>
+        /// <para>
+        /// Without this, inheritance cannot work at all. A fresh context starts with <c>IncludeParentTree = false</c>,
+        /// and then two global filters each reduce the read to the current tenant alone: the upwards tree yields only
+        /// its own row (<c>ParentLevel == 1</c>), and the settings table only the current tenant's rows. A setting
+        /// stored on a parent - inheritable or not - is simply not there, and the caller sees "not configured".
+        /// </para>
+        /// <para>
+        /// <c>ShowAllTenants</c> stays false on purpose: the reader gets its own chain upwards, never a sibling or
+        /// another tree. Same scope as <c>DbPluginsSelector</c> uses for inheritable plugins.
+        /// </para>
+        /// </remarks>
+        private IDisposable SeeParentTree(IHierarchyTenantContext<TTenant, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> dbContext)
+        {
+            if (!dbContext.FilterAvailable || dbContext.ShowAllTenants)
+            {
+                return null;
+            }
+
+            return securityAccessProvider.CreateForCaller(dbContext,
+                new TTrustConfig { HideGlobals = false, IncludeParentTree = true, ShowAllTenants = false });
         }
 
         /// <summary>
@@ -74,6 +110,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
         {
             using var lease = LeaseDb();
             var dbContext = lease.Context;
+            using var trust = SeeParentTree(dbContext);
             var retVal = (from t in dbContext.UpwardsTenantTreeView
                 join s in dbContext.TenantSettings on t.ParentTenantId equals s.TenantId
                 where s.SettingsKey == key && s.JsonSetting && (t.ParentLevel == 1 || s.Inheritable)
@@ -147,6 +184,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
         {
             using var lease = LeaseDb();
             var dbContext = lease.Context;
+            using var trust = SeeParentTree(dbContext);
             var retVal = (from t in dbContext.UpwardsTenantTreeView
                 join s in dbContext.TenantSettings on t.ParentTenantId equals s.TenantId
                 where s.SettingsKey == key && !s.JsonSetting && (t.ParentLevel == 1 || s.Inheritable)
@@ -172,6 +210,10 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
             {
                 using var lease = LeaseDb();
                 var dbContext = lease.Context;
+                // Same raise as for the current scope: an explicit scope naming the current tenant reads its chain
+                // upwards. One naming ANOTHER tenant still yields nothing - the upwards tree stays bound to the
+                // current tenant, and ShowAllTenants is not raised.
+                using var trust = SeeParentTree(dbContext);
                 return (from t in dbContext.UpwardsTenantTreeView.Where(n => n.OutermostLeafTenantName.ToLower() == (explicitUserScope ?? "").ToLower())
                     join s in dbContext.TenantSettings on t.ParentTenantId equals s.TenantId
                     where s.SettingsKey == key && s.JsonSetting && (t.ParentLevel == 1 || s.Inheritable)
@@ -194,6 +236,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
             {
                 using var lease = LeaseDb();
                 var dbContext = lease.Context;
+                // See GetJsonSetting(key, explicitUserScope).
+                using var trust = SeeParentTree(dbContext);
                 return (from t in dbContext.UpwardsTenantTreeView.Where(n => n.OutermostLeafTenantName.ToLower() == (explicitUserScope ?? "").ToLower())
                     join s in dbContext.TenantSettings on t.ParentTenantId equals s.TenantId
                     where s.SettingsKey == key && !s.JsonSetting && (t.ParentLevel == 1 || s.Inheritable)
@@ -204,7 +248,14 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
             return GetLiteralSetting(key);
         }
 
-        public void UpdateJsonSetting(string key, string explicitUserScope, string value)
+        /// <inheritdoc />
+        /// <remarks>
+        /// <paramref name="inheritance"/> is applied to a NEW row only: <see cref="SettingInheritance.Default"/> keeps
+        /// the model's default (inheritable), <see cref="SettingInheritance.NotInheritable"/> limits the row to its own
+        /// tenant. An existing row keeps its flag, which may have been set in the administration or by a tenant
+        /// template.
+        /// </remarks>
+        public void UpdateJsonSetting(string key, string explicitUserScope, string value, SettingInheritance inheritance = SettingInheritance.Default)
         {
             using var lease = LeaseDb();
             var dbContext = lease.Context;
@@ -229,6 +280,12 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
                     SettingsKey = key,
                     TenantId = tenantId
                 };
+                // Only ever lowered: Default leaves the model's own default (inheritable) in place.
+                if (inheritance == SettingInheritance.NotInheritable)
+                {
+                    original.Inheritable = false;
+                }
+
                 dbContext.TenantSettings.Add(original);
             }
 
@@ -236,7 +293,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
             dbContext.SaveChanges();
         }
 
-        public void UpdateLiteralSetting(string key, string explicitUserScope, string value)
+        /// <inheritdoc />
+        /// <remarks>
+        /// <paramref name="inheritance"/> is applied to a NEW row only - see <see cref="UpdateJsonSetting"/>.
+        /// </remarks>
+        public void UpdateLiteralSetting(string key, string explicitUserScope, string value, SettingInheritance inheritance = SettingInheritance.Default)
         {
             using var lease = LeaseDb();
             var dbContext = lease.Context;
@@ -261,6 +322,12 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
                     SettingsKey = key,
                     TenantId = tenantId
                 };
+                // Only ever lowered: Default leaves the model's own default (inheritable) in place.
+                if (inheritance == SettingInheritance.NotInheritable)
+                {
+                    original.Inheritable = false;
+                }
+
                 dbContext.TenantSettings.Add(original);
             }
 

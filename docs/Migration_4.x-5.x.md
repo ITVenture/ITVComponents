@@ -173,7 +173,27 @@ services.UseCookiePermissionScope(options =>
 Der Cookie selbst läuft nach dem Dreifachen dieses Werts ab. Frühe 5.0-PRE-Pakete hatten den Namen mit einem
 Tippfehler (`CoookieRenewalMinutes`); wer ihn übernommen hat, korrigiert ihn ebenfalls.
 
-## 9. Behoben, ohne Aufwand beim Konsumenten
+## 9. `IScopedSettings<T>.Update`: Schlüsselwahl und Vererbung
+
+- **`useTenantEncryption: false` verschlüsselt jetzt mit dem globalen Schlüssel.** Der Parameter bestimmt, *womit*
+  die mit `encrypt:` markierten Werte verschlüsselt werden, nicht *ob*. Bisher wurde er nicht beachtet: Es galt immer
+  der Mandantenschlüssel, und ohne Mandantenschlüssel brach der Aufruf ab. Wer `false` übergeben und die Werte mit dem
+  Mandantenschlüssel entschlüsselt hat, übergibt jetzt `true`. Bereits gespeicherte Werte bleiben, wie sie sind.
+- **Neuer optionaler Parameter `SettingInheritance inheritance`** an allen vier `Update`-Überladungen und an
+  `IScopedSettingsProvider.UpdateJsonSetting`/`UpdateLiteralSetting`. Er wirkt nur, wenn der Aufruf die Einstellung
+  **neu anlegt**. `Default` lässt sie vererbbar, wie bisher. `NotInheritable` beschränkt sie auf den eigenen Mandanten.
+  Eine bestehende Einstellung behält ihre Markierung. Im flachen Betrieb wird der Parameter ignoriert. Aufrufer müssen
+  nichts ändern. Eigene Implementierungen von `IScopedSettings<T>` oder `IScopedSettingsProvider` brauchen die neue
+  Signatur.
+- **Geerbte Mandanten-Einstellungen werden gefunden** (Baum-Betrieb). Bisher sah der Lesevorgang wegen
+  `IncludeParentTree = false` nur Einstellungen des eigenen Mandanten, auch wenn sie beim Vorfahren als vererbbar
+  markiert waren. Jetzt liest er die eigene Kette hinauf. Geschwister und fremde Bäume bleiben unsichtbar. Wer bisher
+  eine geerbte Einstellung vermisst und deshalb beim Kind eine Kopie angelegt hat, kann sie entfernen. Umgekehrt
+  wird eine Einstellung beim Vorfahren, die bisher folgenlos war, jetzt wirksam, sofern sie vererbbar ist und das
+  Kind keine eigene hat. `TenantSettingsProvider` braucht dafür `ISecurityAccessProvider`, den
+  `UseTenantSettings` aus dem Container holt.
+
+## 10. Behoben, ohne Aufwand beim Konsumenten
 
 - **`ChildTenantsWith` und `TenantNameLower`** (Issue ESAG ChildTenantsWith): Die Prozeduren bestimmen nur noch,
   welche Mandanten gelten. Die Zeilen kommen aus dem Modell. Es braucht **keine** Migration, und eine

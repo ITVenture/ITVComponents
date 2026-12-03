@@ -169,7 +169,9 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Set
             return GetLiteralSetting(key);
         }
 
-        public void UpdateJsonSetting(string key, string explicitUserScope, string value)
+        /// <inheritdoc />
+        /// <remarks><paramref name="inheritance"/> is ignored: flat tenants have no children to inherit.</remarks>
+        public void UpdateJsonSetting(string key, string explicitUserScope, string value, SettingInheritance inheritance = SettingInheritance.Default)
         {
             using var lease = LeaseDb();
             var dbContext = lease.Context;
@@ -201,7 +203,9 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Set
             dbContext.SaveChanges();
         }
 
-        public void UpdateLiteralSetting(string key, string explicitUserScope, string value)
+        /// <inheritdoc />
+        /// <remarks><paramref name="inheritance"/> is ignored: flat tenants have no children to inherit.</remarks>
+        public void UpdateLiteralSetting(string key, string explicitUserScope, string value, SettingInheritance inheritance = SettingInheritance.Default)
         {
             using var lease = LeaseDb();
             var dbContext = lease.Context;
