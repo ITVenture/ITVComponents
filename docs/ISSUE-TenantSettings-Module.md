@@ -1,6 +1,6 @@
 # ISSUE: Modul `TenantSettings` – Mandanten-Einstellungen auf einer Seite mit Reitern
 
-**Status:** geplant · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE288 · **Umfang:** nur Blazor (MVC unverändert)
+**Status:** Schritt 1 umgesetzt (Leitfaden §130), Schritte 2–5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE288 · **Umfang:** nur Blazor (MVC unverändert)
 
 ## Worum es geht
 
@@ -47,7 +47,8 @@ services.RegisterSettingsModule<StoreReceiptSettings>(m =>
 - **Abhängigkeiten:** Die Komponente injiziert sie selbst. Die Registrierungs-Erweiterung des Moduls legt
   sie ins DI, wie bisher (`AddMudBlazorBillingViews` usw.).
 - **Kontext:** Jeder Reiter bekommt den Kontext als `CascadingValue<TenantSettingsContext>`. Darin stehen
-  der aktuelle Mandant, ob das Gerät schmal ist und ob der Baum-Modus aktiv ist. Die Reiter müssen den
+  der Key des Reiters, ob das Gerät schmal ist (xs) und der aktuelle Mandant (`PermissionPrefix`). Den Baum-Modus
+  enthält er nicht: Ein Modul meldet Baum-Reiter nur im Baum-Modus an. Die Reiter müssen den
   Mandanten nicht mehr selbst auflösen.
 - **Speichern:** Jeder Reiter speichert selbst. Es gibt kein gemeinsames Speichern und keine Transaktion
   über mehrere Module.

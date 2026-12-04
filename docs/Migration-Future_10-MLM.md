@@ -10820,3 +10820,105 @@ Ohne Regeln bleibt alles wie bisher.
 Umlaute/Normalisierung, Regex verankert, ungültige Ausdrücke) und `DeclaredFieldsFormRulesTest` (ungültiges Muster
 markiert und einmal protokolliert, Muster gegen invarianten Wert, Länge, Bereich, Datumsgrenze, E-Mail/Telefon/URL,
 Mehrfachauswahl, Breite, bisheriges Verhalten ohne Regeln).
+
+## 130. Mandanten-Einstellungen: Seite `/TenantSettings` mit Reitern aus den Modulen — **kein Schema-Change, additiv**
+
+Aus `docs/ISSUE-TenantSettings-Module.md`, Schritt 1 (Grundlage). Die Einstellungen, die ein Mandant für sich selbst
+pflegt, kommen auf eine Seite. Jedes Modul, ob aus dem Toolkit oder aus der Anwendung, steuert Reiter bei. Nur Blazor;
+MVC bleibt, wie es ist. Die Toolkit-Reiter selbst (Onboarding-Admin, Abo, Zahlungen, Freigaben, Geräte) folgen in
+den nächsten Schritten. Mit diesem Abschnitt kann eine Anwendung schon ihre eigenen Reiter anmelden.
+
+### 130.1 Reiter anmelden
+
+`ITVComponents.WebCoreToolkit.Blazor.TenantSettings`:
+
+```csharp
+services.RegisterSettingsModule<StoreReceiptSettings>(m =>
+{
+    m.Key = "store.receipt";                 // Deep-Link /TenantSettings/store.receipt
+    m.TitleResource = typeof(StoreMessages); // oder m.Title als Klartext
+    m.TitleKey = "Settings_Receipt";
+    m.Icon = Icons.Material.Filled.Receipt;
+    m.Order = 500;
+    m.RequiredPermissions = "Store.Settings.Write";
+    m.RequiredFeatures = "MiniStore.Core";
+});
+```
+
+- **Key:** stabil, weil er im Deep-Link und in der Abschaltliste steht. Erlaubt sind ASCII-Buchstaben, Ziffern,
+  `.`, `-` und `_`, er darf nicht auf `.` enden. Gross-/Kleinschreibung zählt nicht. Ein ungültiger Key wirft
+  schon bei der Anmeldung. Bei einem doppelten Key gewinnt der erste, der zweite steht als Fehler im Log.
+- **Rechte und Features:** dieselbe Regel wie bei `SecureView`, also IRGENDEINES der Rechte und IRGENDEINES der
+  Features. Ohne beides ist der Reiter für jeden angemeldeten Benutzer sichtbar. Feinere Rechte prüft die Komponente
+  selbst.
+- **Die Komponente** injiziert ihre Dienste selbst und speichert selbst. Ein gemeinsames Speichern gibt es nicht.
+  Über `[CascadingParameter] TenantSettingsContext? SettingsContext` bekommt sie den Key, `IsNarrow` (xs) und den
+  Mandanten (`PermissionPrefix`). Auf ihrer eigenen Route ist der Kontext `null`.
+- **Titel:** Zuerst `TitleResource`/`TitleKey`, dann `Title`, zuletzt der Key. Ein fehlender Resource-Key oder ein
+  fehlender Titel steht einmal als Warnung im Log.
+- Die Anmeldung kostet nichts, wenn die Seite aus ist. Module melden ihre Reiter deshalb immer an, sobald ihre Views
+  aktiv sind.
+
+### 130.2 Einschalten und einzelne Reiter abschalten
+
+Im WebPart von AdminViews, neben `Onboarding` und `Help`:
+
+```json
+"TenantSettings": {
+  "Activate": true,
+  "DisabledModules": [ "payments.terminals", "connectivity.*" ]
+}
+```
+
+- `DisabledModules` blendet Reiter über ihren Key aus. Ein Eintrag mit `.*` am Ende deckt alle Keys darunter ab:
+  `payments.*` erfasst `payments.account`, aber nicht `paymentsx.foo`. Gedacht ist das für Anwendungen, die
+  Systemansichten in eigenen Seiten zusammenfassen.
+- Ein Eintrag, der auf keinen angemeldeten Reiter passt, steht beim Start als **Warnung** im Log, zusammen mit der
+  Liste der angemeldeten Keys. Ebenfalls beim Start meldet sich ein doppelter Key (Startprüfung `IHostedService`).
+- Im Code geht dasselbe mit `services.DisableSettingsModule("key")` und `services.ConfigureTenantSettings(o => …)`.
+  Mehrere Quellen addieren sich: `Activate` ist ein ODER, die Abschaltlisten werden zusammengelegt.
+- **Menü:** Der Host legt den Navigationseintrag `/TenantSettings` selbst an.
+
+### 130.3 Die Seite
+
+- `/TenantSettings` und `/TenantSettings/{Section}`, InteractiveServer, `[Authorize]`. Ein eigenes Recht hat die
+  Seite nicht: Sichtbar ist, was die Reiter erlauben. Ist kein Reiter sichtbar, erscheint ein Hinweis. Ist die Seite
+  nicht eingeschaltet, erscheint ein Hinweis und eine Warnung im Log.
+- Ein unbekannter, abgeschalteter oder nicht sichtbarer Key öffnet den ersten sichtbaren Reiter. Der Reiterwechsel
+  ersetzt die Adresse (`replace`). Nur der offene Reiter wird gebaut (`KeepPanelsAlive=false`).
+- Ab `md` stehen die Reiter links, darunter oben. Auf `xs` zeigt ein Reiter nur sein Icon, wenn er eines hat.
+- Ändert sich an Rechten oder Features etwas, werden die Reiter neu geprüft, wie bei `SecureView`.
+- Wirft ein Reiter beim Zeichnen, zeigt er eine Fehlermeldung, und der Fehler steht mit dem Key im Log. Die Seite und
+  die anderen Reiter bleiben bedienbar.
+- Die Logik steckt in `TenantSettingsView` (ohne Route und Render-Modus). Ein Host kann sie auch in eine eigene Seite
+  einbetten.
+
+### 130.4 Alte Routen: `SettingsModuleRedirect`
+
+Eine bisherige Einzelseite behält ihre Route und hüllt ihren Inhalt ein:
+
+```razor
+@page "/Account/Manage/Subscription"
+<SettingsModuleRedirect Key="billing.subscription">
+    <SubscriptionSettings />
+</SettingsModuleRedirect>
+```
+
+Umgeleitet wird mit `replace` auf `/TenantSettings/<key>`, und zwar nur, wenn alle drei Bedingungen zutreffen:
+1. die Seite ist eingeschaltet,
+2. der Reiter ist angemeldet und nicht abgeschaltet,
+3. der Benutzer darf ihn sehen.
+
+Die Abfrage-Parameter gehen mit, so landen Rücksprünge externer Abläufe samt Parametern im Reiter. In jedem anderen
+Fall zeigt die Hülle den Inhalt wie bisher. Ein abgeschalteter Reiter bleibt also über seine Route erreichbar, und wer
+die Seite über ein anderes Recht nutzt, bleibt dort. Ein Key, unter dem nichts angemeldet ist, steht als Warnung im
+Log, weil das ein Tippfehler in der Hülle ist.
+
+### 130.5 Tests
+
+`ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test/TenantSettings`:
+- `SettingsModuleRegistryTest`: Reihenfolge, doppelter Key, Abschaltliste mit Muster, Warnung bei Eintrag ohne
+  Treffer, Key-Regeln, Startprüfung einmal.
+- `TenantSettingsViewTest`: nicht aktiv, Rechte, abgeschaltet, Deep-Link, unbekannter Key, Reiterwechsel ändert die
+  Adresse, kaputter Reiter, Titel aus der Resource.
+- `SettingsModuleRedirectTest`: alle drei Bedingungen einzeln, Abfrage-Parameter, Tippfehler im Key.

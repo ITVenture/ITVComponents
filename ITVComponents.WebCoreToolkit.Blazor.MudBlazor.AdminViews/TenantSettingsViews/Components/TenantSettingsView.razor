@@ -1,0 +1,152 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.TenantSettingsViews.Components
+@inject IServiceProvider Services
+@inject NavigationManager Navigation
+@inject IStringLocalizerFactory LocalizerFactory
+@inject IStringLocalizer<TenantSettingsMessages> L
+@inject ILogger<TenantSettingsView> Logger
+
+@* Mandanten-Einstellungen: eine Seite, deren Reiter die Module ueber RegisterSettingsModule beisteuern
+   (Leitfaden §130). Die Seite kennt nur den Komponententyp; Rechte und Features des Reiters entscheiden, ob er
+   erscheint, die Komponente prueft feinere Rechte und speichert selbst. Abgeschaltete Reiter
+   (TenantSettings:DisabledModules) fehlen hier und bleiben ueber ihre eigene Route erreichbar. *@
+
+
+<MudText Typo="Typo.h5" GutterBottom="true">@L["TenantSettings_PageTitle"]</MudText>
+
+@* Messpunkte: narrow (xs) = Reiter nur mit Icon, compact (bis sm) = Reiter oben statt links. *@
+<MudHidden Breakpoint="Breakpoint.Xs" @bind-Hidden="narrow" />
+<MudHidden Breakpoint="Breakpoint.SmAndDown" @bind-Hidden="compact" />
+
+@if (registry is not { IsActive: true } || access is null)
+{
+    <MudAlert Severity="Severity.Info">@L["TenantSettings_NotActive"]</MudAlert>
+}
+else
+{
+    @* Rechte/Features neu pruefen, sobald sich an der Sicherheit etwas aendert - wie SecureView. *@
+    <EntityChangeRefresher Watch="@EntityChangeTopics.Security" RefreshPermissionScope="true">
+        @{
+            var visible = registry.Modules.Where(access.CanSee).ToList();
+        }
+        @if (visible.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">@L["TenantSettings_NoSections"]</MudAlert>
+        }
+        else
+        {
+            var index = IndexOf(visible);
+            @* mb-6: Abstand zum unteren Displayrand fuer die Speichern-Knoepfe der Reiter (siehe Onboarding-Admin). *@
+            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4" Class="mb-6"
+                     KeepPanelsAlive="false" Position="@(compact ? Position.Top : Position.Left)"
+                     ActivePanelIndex="index" ActivePanelIndexChanged="@(i => Select(visible, i))">
+                @foreach (var module in visible)
+                {
+                    var title = TitleOf(module);
+                    <MudTabPanel @key="module.Key" Text="@(narrow && module.Icon is not null ? null : title)"
+                                 ToolTip="@title" Icon="@module.Icon" ID="@module.Key">
+                        <CascadingValue Value="@(new TenantSettingsContext(module.Key, narrow, tenantName))">
+                            <SettingsSectionBoundary SectionKey="@module.Key">
+                                <ChildContent>
+                                    <DynamicComponent Type="@module.ComponentType" />
+                                </ChildContent>
+                                <ErrorContent>
+                                    <MudAlert Severity="Severity.Error">@L["TenantSettings_SectionFailed"]</MudAlert>
+                                </ErrorContent>
+                            </SettingsSectionBoundary>
+                        </CascadingValue>
+                    </MudTabPanel>
+                }
+            </MudTabs>
+        }
+    </EntityChangeRefresher>
+}
+
+@code {
+    /// <summary>Key of the section to open; unknown, hidden or missing opens the first visible one.</summary>
+    [Parameter] public string? Section { get; set; }
+
+    private ISettingsModuleRegistry? registry;
+    private ISettingsModuleAccess? access;
+    private string? tenantName;
+    private bool narrow;
+    private bool compact;
+    private string? reportedUnknownSection;
+    private readonly HashSet<string> reportedTitles = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        // GetService: the page is routed whenever AdminViews is, also in hosts that never registered a section.
+        registry = Services.GetService<ISettingsModuleRegistry>();
+        access = Services.GetService<ISettingsModuleAccess>();
+        if (registry is not { IsActive: true } || access is null)
+        {
+            Logger.LogWarning("The tenant settings page was opened, but it is not activated (TenantSettings:Activate in the AdminViews WebPart).");
+            return;
+        }
+
+        tenantName = Services.GetService<IPermissionScope>()?.PermissionPrefix;
+    }
+
+    private int IndexOf(List<SettingsModuleDescriptor> visible)
+    {
+        if (string.IsNullOrEmpty(Section))
+        {
+            return 0;
+        }
+
+        var retVal = visible.FindIndex(m => m.Key.Equals(Section, StringComparison.OrdinalIgnoreCase));
+        if (retVal >= 0)
+        {
+            return retVal;
+        }
+
+        if (!string.Equals(reportedUnknownSection, Section, StringComparison.OrdinalIgnoreCase))
+        {
+            reportedUnknownSection = Section;
+            Logger.LogDebug("Section '{Section}' of the tenant settings page is unknown, disabled or not visible to the user; the first section is opened.", Section);
+        }
+
+        return 0;
+    }
+
+    private void Select(List<SettingsModuleDescriptor> visible, int index)
+    {
+        if (index < 0 || index >= visible.Count)
+        {
+            return;
+        }
+
+        var key = visible[index].Key;
+        if (key.Equals(Section, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // replace: switching tabs does not pile up history entries; the deep link stays shareable.
+        Navigation.NavigateTo(SettingsModuleExtensions.SectionLink(key), replace: true);
+    }
+
+    private string TitleOf(SettingsModuleDescriptor module)
+    {
+        if (module.TitleResource is not null && !string.IsNullOrEmpty(module.TitleKey))
+        {
+            var text = LocalizerFactory.Create(module.TitleResource)[module.TitleKey];
+            if (!text.ResourceNotFound)
+            {
+                return text.Value;
+            }
+
+            if (reportedTitles.Add(module.Key))
+            {
+                Logger.LogWarning("Title '{TitleKey}' of settings module '{Key}' is missing in resource {Resource}; the plain title is shown.",
+                    module.TitleKey, module.Key, module.TitleResource.FullName);
+            }
+        }
+        else if (string.IsNullOrEmpty(module.Title) && reportedTitles.Add(module.Key))
+        {
+            Logger.LogWarning("Settings module '{Key}' has no title; its key is shown.", module.Key);
+        }
+
+        return string.IsNullOrEmpty(module.Title) ? module.Key : module.Title;
+    }
+}

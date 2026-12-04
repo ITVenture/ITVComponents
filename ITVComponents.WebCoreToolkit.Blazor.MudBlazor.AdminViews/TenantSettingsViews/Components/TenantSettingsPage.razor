@@ -1,0 +1,18 @@
+@page "/TenantSettings"
+@page "/TenantSettings/{Section}"
+@rendermode @(RenderMode.InteractiveServer)
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.TenantSettingsViews.Components
+@inject IStringLocalizer<TenantSettingsMessages> L
+
+@* Route der Mandanten-Einstellungen; die Logik liegt in TenantSettingsView, damit sie ohne Render-Modus
+   testbar und in eine Host-Seite einbettbar bleibt. *@
+
+<PageTitle>@L["TenantSettings_PageTitle"]</PageTitle>
+
+<TenantSettingsView Section="@Section" />
+
+@code {
+    /// <summary>Key of the section to open (path segment of the deep link).</summary>
+    [Parameter] public string? Section { get; set; }
+}

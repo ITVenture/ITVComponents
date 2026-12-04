@@ -6,6 +6,7 @@ using ITVComponents.WebCoreToolkit.AspExtensions;
 using ITVComponents.WebCoreToolkit.AspExtensions.Impl;
 using ITVComponents.WebCoreToolkit.AspExtensions.Options;
 using ITVComponents.WebCoreToolkit.Blazor.Extensions;
+using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
 using ITVComponents.WebCoreToolkit.EntityFramework.Onboarding.Flat;
 using ITVComponents.WebCoreToolkit.EntityFramework.Onboarding.Tree;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Extensions;
@@ -49,6 +50,8 @@ public static class WebPartInit
                 return config.GetSection<OnboardingViewOptions>(path);
             case "Help":
                 return config.GetSection<HelpViewOptions>(path);
+            case "TenantSettings":
+                return config.GetSection<TenantSettingsOptions>(path);
         }
 
         return null;
@@ -60,9 +63,24 @@ public static class WebPartInit
         [WebPartConfig("Activation")] ActivationOptions? activation,
         [WebPartConfig("Onboarding")] OnboardingViewOptions? onboardingOptions,
         [WebPartConfig("Help")] HelpViewOptions? helpOptions,
+        [WebPartConfig("TenantSettings")] TenantSettingsOptions? tenantSettings,
         [WebPartConfig(Global.PartTypeLoadBehaviorOption)] AssemblyPartTypeLoadBehaviorOptions? partTypeLoadBehavior)
     {
         services.AddBlazorRoutingAssembly(typeof(WebPartInit).Assembly, partTypeLoadBehavior);
+
+        //-- Tenant settings page (/TenantSettings). Always registers the registry, so the former standalone pages can
+        // ask it whether to redirect; the sections themselves are registered by their modules (RegisterSettingsModule).
+        // Several sources (config, host code) add up: Activate is an OR, the disable lists are joined.
+        services.ConfigureTenantSettings(o =>
+        {
+            if (tenantSettings == null)
+            {
+                return;
+            }
+
+            o.Activate |= tenantSettings.Activate;
+            o.DisabledModules.AddRange(tenantSettings.DisabledModules ?? new List<string>());
+        });
 
         // Client-side assets emitted by the host's single <ITVentureReferences />.
         // BlazorMonaco powers the code editors (DiagnosticsQueries / Dashboard widgets / HealthScripts).

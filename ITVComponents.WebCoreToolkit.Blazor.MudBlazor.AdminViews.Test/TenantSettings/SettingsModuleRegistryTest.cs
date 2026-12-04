@@ -1,0 +1,127 @@
+using System;
+using System.Linq;
+using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSettings
+{
+    /// <summary>
+    /// Registrierung der Einstellungs-Reiter: Reihenfolge, doppelte Keys, Abschaltliste, Schluesselregeln.
+    /// </summary>
+    [TestClass]
+    public class SettingsModuleRegistryTest
+    {
+        private readonly TestLogs logs = new();
+
+        private ISettingsModuleRegistry Build(Action<IServiceCollection> setup)
+        {
+            var services = new ServiceCollection();
+            services.AddLogging(b => b.AddProvider(logs));
+            setup(services);
+            return services.BuildServiceProvider().GetRequiredService<ISettingsModuleRegistry>();
+        }
+
+        private bool Logged(LogLevel level, string part)
+            => logs.Entries.Any(e => e.Level == level && e.Message.Contains(part, StringComparison.Ordinal));
+
+        [TestMethod]
+        public void Modules_AreOrderedByOrderThenKey()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "z.last"; m.Order = 10; })
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "b.second"; m.Order = 5; })
+                .RegisterSettingsModule<SectionB>(m => { m.Key = "a.first"; m.Order = 5; }));
+
+            CollectionAssert.AreEqual(new[] { "a.first", "b.second", "z.last" }, registry.Modules.Select(m => m.Key).ToArray());
+        }
+
+        [TestMethod]
+        public void DuplicateKey_FirstWins_AndIsLoggedAsError()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "same")
+                .RegisterSettingsModule<SectionB>(m => m.Key = "SAME"));
+
+            Assert.AreEqual(1, registry.Modules.Count);
+            Assert.AreEqual(typeof(SectionA), registry.Modules[0].ComponentType);
+            Assert.IsTrue(Logged(LogLevel.Error, "registered twice"));
+        }
+
+        [TestMethod]
+        public void DisabledModules_HideByKeyAndByPrefixPattern()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "payments.account")
+                .RegisterSettingsModule<SectionA>(m => m.Key = "payments.terminals")
+                .RegisterSettingsModule<SectionA>(m => m.Key = "paymentsx.other")
+                .RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address")
+                .ConfigureTenantSettings(o => o.DisabledModules.Add("payments.*"))
+                .DisableSettingsModule("Tenant.Address"));
+
+            CollectionAssert.AreEqual(new[] { "paymentsx.other" }, registry.Modules.Select(m => m.Key).ToArray(),
+                "The pattern covers keys below the prefix only, not keys merely starting with the same letters.");
+            Assert.IsNull(registry.Find("payments.account"));
+            Assert.IsTrue(registry.IsRegistered("payments.account"), "Disabled is still registered: its own route keeps working.");
+            Assert.IsFalse(Logged(LogLevel.Warning, "matches no registered"));
+        }
+
+        [TestMethod]
+        public void DisabledEntry_MatchingNothing_IsWarned()
+        {
+            Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address")
+                .DisableSettingsModule("tenant.adress"));
+
+            Assert.IsTrue(Logged(LogLevel.Warning, "'tenant.adress' matches no registered settings module"));
+        }
+
+        [TestMethod]
+        public void Find_IgnoresCase_AndKnowsUnknownKeys()
+        {
+            var registry = Build(s => s.RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address"));
+
+            Assert.IsNotNull(registry.Find("Tenant.Address"));
+            Assert.IsNull(registry.Find("tenant.unknown"));
+            Assert.IsFalse(registry.IsRegistered("tenant.unknown"));
+        }
+
+        [TestMethod]
+        public void Activate_AddsUp_AcrossSeveralCalls()
+        {
+            var registry = Build(s => s
+                .ConfigureTenantSettings(o => o.Activate = true)
+                .ConfigureTenantSettings(o => o.Activate |= false));
+
+            Assert.IsTrue(registry.IsActive);
+        }
+
+        [TestMethod]
+        public void WithoutConfiguration_ThePageIsInactive()
+            => Assert.IsFalse(Build(s => s.RegisterSettingsModule<SectionA>(m => m.Key = "a")).IsActive);
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("with space")]
+        [DataRow("slash/key")]
+        [DataRow("ends.")]
+        [DataRow("umlaut.ä")]
+        public void InvalidKey_IsRejectedAtRegistration(string key)
+            => Assert.ThrowsExactly<ArgumentException>(() =>
+                new ServiceCollection().RegisterSettingsModule<SectionA>(m => m.Key = key));
+
+        [TestMethod]
+        public void StartCheck_IsRegisteredOnce()
+        {
+            var services = new ServiceCollection()
+                .RegisterSettingsModule<SectionA>(m => m.Key = "a")
+                .RegisterSettingsModule<SectionB>(m => m.Key = "b")
+                .DisableSettingsModule("a");
+
+            Assert.AreEqual(1, services.Count(d => d.ServiceType == typeof(IHostedService)));
+            Assert.AreEqual(1, services.Count(d => d.ServiceType == typeof(ISettingsModuleRegistry)));
+        }
+    }
+}
