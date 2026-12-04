@@ -11214,3 +11214,21 @@ die zuletzt angewandte.
 
 **Tests:** `SettingsModuleRegistryTest`: Konfiguration gewinnt, andere behalten ihre Position; Binden aus dem Abschnitt
 mit Keys, die Punkte enthalten; Warnung bei unbekanntem Key.
+
+## 139. Mandanten-Einstellungen: Layout-Regeln nur für die eigene Reiterleiste — **kein Schema-Change, Fehlerbehebung zu §134/§137**
+
+Quelle: `docs/ISSUE-MiniStore-TenantSettings-NestedTabs.md`. Die Regeln aus `TenantSettingsView.razor.css` waren
+Nachfahren-Selektoren über `::deep` und trafen deshalb auch jedes `MudTabs` **im Inhalt** eines Reiters. Mit Reitern
+links waren eigene Reiter einer Anwendung nur noch 18rem breit, linksbündig, mit eigener Höhe und Scrollfläche. Ebenso
+betroffen waren Reiter aus dem Toolkit, etwa die Zusatzangaben.
+
+Jetzt gilt:
+- Der äussere `MudTabs` trägt die Klasse `itv-tenant-settings-tabs`; Höhe 100 % nur dort.
+- Leiste, Reiter, Panels: `:not(.itv-tenant-settings-section *)`. Alles im Element eines Reiters ist ausgenommen.
+  Das hängt nicht von der DOM-Struktur von MudTabs ab, denn jeder Reiter-Inhalt liegt in `.itv-tenant-settings-section`
+  (§134).
+
+Ein Host, der dafür eine Umgehung eingebaut hat (MiniStore `ms-nested-tabs`), kann sie entfernen.
+
+**Tests:** `TenantSettingsViewTest` prüft die Klasse am äusseren `MudTabs`. Ob die Selektoren greifen, zeigt nur der
+Browser.

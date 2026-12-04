@@ -86,6 +86,8 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSe
             var cut = RenderView();
 
             Assert.AreEqual(1, cut.FindAll("div.itv-tenant-settings").Count);
+            Assert.AreEqual(1, cut.FindAll(".mud-tabs.itv-tenant-settings-tabs").Count,
+                "Only the page's own tabs carry the class the layout rules start from (§139).");
             var section = cut.Find(".itv-tenant-settings-section");
             Assert.IsNotNull(section.QuerySelector(".section-a"), "The tab content is wrapped, whatever its root elements.");
         }

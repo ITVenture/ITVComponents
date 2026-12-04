@@ -42,7 +42,7 @@ else
                linksbuendig, mehr Abstand zum Inhalt (TenantSettingsView.razor.css, tenant-settings.js).
                Reiter oben bleiben wie sie sind; mb-6 dort: Abstand zum unteren Displayrand fuer die Speichern-Knoepfe. *@
             <div @ref="tabsHost" class="@(compact ? "itv-tenant-settings" : "itv-tenant-settings itv-tenant-settings-vertical")">
-            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="@(compact ? "pa-4" : "px-6 py-4")" Class="@(compact ? "mb-6" : null)"
+            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="@(compact ? "pa-4" : "px-6 py-4")" Class="@(compact ? "itv-tenant-settings-tabs mb-6" : "itv-tenant-settings-tabs")"
                      KeepPanelsAlive="false" Position="@(compact ? Position.Top : Position.Left)"
                      ActivePanelIndex="index" ActivePanelIndexChanged="@(i => Select(visible, i))">
                 @foreach (var module in visible)

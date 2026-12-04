@@ -4,7 +4,10 @@
    Reiter links: Der Reiter-Container reicht von seiner Oberkante bis an den unteren Fensterrand. Leiste und Inhalt
    scrollen je fuer sich, die Seite selbst steht still, auch beim Wechsel des Reiters. Die Oberkante misst
    tenant-settings.js (--itv-tenant-settings-measured). Der Host kann sie fest setzen: --itv-tenant-settings-offset.
-   Ohne beides gilt eine Schaetzung (App-Leiste + Seitentitel). --itv-tenant-settings-bottom: Abstand nach unten. */
+   Ohne beides gilt eine Schaetzung (App-Leiste + Seitentitel). --itv-tenant-settings-bottom: Abstand nach unten.
+
+   Nur die EIGENE Leiste (Leitfaden §139): Ein Reiter darf selbst MudTabs enthalten. Alles im Element des Reiters
+   (.itv-tenant-settings-section) ist darum ausgenommen - ohne Annahme ueber die DOM-Struktur von MudTabs. */
 
 .itv-tenant-settings {
     --itv-tenant-settings-top: var(--itv-tenant-settings-offset, var(--itv-tenant-settings-measured, calc(var(--mud-appbar-height, 64px) + 5rem)));
@@ -22,44 +25,44 @@
     min-height: 20rem;
 }
 
-.itv-tenant-settings-vertical ::deep .mud-tabs {
+.itv-tenant-settings-vertical ::deep .itv-tenant-settings-tabs {
     height: 100%;
 }
 
 /* Leiste: eigene Scrollleiste. Der Inhalt der Leiste behaelt seine volle Hoehe, so sieht MudTabs keinen Ueberlauf
    und zeigt keine eigenen Blaetter-Knoepfe. */
-.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar {
+.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar:not(.itv-tenant-settings-section *) {
     flex: 0 0 auto;
     max-width: 18rem;
     overflow-y: auto;
 }
 
 /* Inhalt: eigene Scrollleiste. */
-.itv-tenant-settings-vertical ::deep .mud-tabs-panels {
+.itv-tenant-settings-vertical ::deep .mud-tabs-panels:not(.itv-tenant-settings-section *) {
     overflow-y: auto;
 }
 
 /* Lange Titel brechen um, statt die Leiste zu verbreitern. */
-.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar-content {
+.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar-content:not(.itv-tenant-settings-section *) {
     white-space: normal;
 }
 
-.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar-wrapper {
+.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar-wrapper:not(.itv-tenant-settings-section *) {
     width: 100%;
 }
 
 /* Linksbuendig, Icons in einer Spalte, etwas mehr Luft zwischen den Reitern. */
-.itv-tenant-settings-vertical ::deep .mud-tab {
+.itv-tenant-settings-vertical ::deep .mud-tab:not(.itv-tenant-settings-section *) {
     justify-content: flex-start;
     text-align: start;
     padding: 10px 16px;
 }
 
-.itv-tenant-settings-vertical ::deep .mud-tab .mud-tab-icon-text {
+.itv-tenant-settings-vertical ::deep .mud-tab:not(.itv-tenant-settings-section *) .mud-tab-icon-text {
     flex-shrink: 0;
 }
 
 /* Reiter ohne Icon: Text in der Spalte der anderen Titel (Icon 1.5rem + 8px Abstand). */
-.itv-tenant-settings-vertical ::deep .mud-tab:not(:has(.mud-icon-root)) {
+.itv-tenant-settings-vertical ::deep .mud-tab:not(.itv-tenant-settings-section *):not(:has(.mud-icon-root)) {
     padding-inline-start: calc(16px + 1.5rem + 8px);
 }
