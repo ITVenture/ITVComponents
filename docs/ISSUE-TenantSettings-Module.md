@@ -166,3 +166,6 @@ den Rücksprung direkt auf den Deep-Link zu setzen, wenn der Reiter aktiv ist.
 
 - ~~`connectivity.credentials`: Mandanten-Teil von `/Connectivity/Services` trennbar?~~ Entschieden: eigene, schmale
   Komponente samt Recht `Services.Connections.ManageCredentials` (§133.1).
+- Bewusst zurückgestellt (Entscheid 2026-12-04): Die Ansicht unterscheidet bei einem Login „von oben" nicht zwischen
+  übergeordnetem Mandanten und Plattform. Dienst-Definitionen, die ein übergeordneter Mandant vererbt, erscheinen im
+  Reiter `connectivity.credentials` nicht und lassen kein eigenes Login zu. Beides erst bauen, wenn es gebraucht wird.
