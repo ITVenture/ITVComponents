@@ -2,7 +2,10 @@ using ITVComponents.WebCoreToolkit.AspExtensions.Options;
 using ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers;
 using ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl;
 using ITVComponents.WebCoreToolkit.BillingViews.Blazor.Diagnostics;
+using ITVComponents.WebCoreToolkit.BillingViews.Blazor.Components.Payments;
+using ITVComponents.WebCoreToolkit.BillingViews.Blazor.Components.Subscription;
 using ITVComponents.WebCoreToolkit.Blazor.Extensions;
+using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
 using ITVComponents.WebCoreToolkit.EntityFramework.Billing;
 using ITVComponents.WebCoreToolkit.EntityFramework.Billing.Abstractions;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared;
@@ -27,6 +30,7 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Extensions
             partTypeLoadBehavior ??= new AssemblyPartTypeLoadBehaviorOptions { DefaultBehavior = TypeRegisterBehavior.Use };
             services.AddBlazorRoutingAssembly(typeof(DependencyInjectionExtensions).Assembly, partTypeLoadBehavior);
             services.AddScoped<IBillingHandler, BillingHandler<TContext>>();
+            RegisterSubscriptionSettings(services);
             services.AddTerminalsPageRegistrationCheck();
             return services;
         }
@@ -60,6 +64,7 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Extensions
             // Eigene Anbieter-Zugaenge gehoeren zum Online-Verkauf UND zu den Terminals - darum hier wie dort.
             services.TryAddScoped<IOwnAccessHandler, OwnAccessHandler<TContext>>();
             services.AddTerminalsPageRegistrationCheck();
+            RegisterPaymentSettings(services);
             return services;
         }
 
@@ -103,8 +108,73 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Extensions
             services.TryAddScoped<IOwnAccessHandler, OwnAccessHandler<TContext>>();
             services.AddScoped<ITerminalChoiceProvider, ClientAppTerminalChoiceProvider<TContext, TClientApp>>();
             services.AddScoped<ITerminalChoiceProvider, RemoteObjectTerminalChoiceProvider>();
+            RegisterTerminalSettings(services);
             return services;
         }
+
+        /// <summary>Reiter "Abo" der Mandanten-Einstellungen (Leitfaden §132).</summary>
+        internal static void RegisterSubscriptionSettings(IServiceCollection services)
+            => services.RegisterSettingsModule<SubscriptionSettings>(m =>
+            {
+                m.Key = "billing.subscription";
+                m.TitleResource = typeof(BillingMessages);
+                m.TitleKey = "Subscription_Title";
+                m.Icon = global::MudBlazor.Icons.Material.Filled.CardMembership;
+                m.Order = 400;
+                m.RequiredPermissions = "ManageSubscription,Sysadmin,TenantAdmin";
+            });
+
+        /// <summary>
+        /// Reiter "Zahlungen" und "Eigene Zugaenge" (Online-Verkauf). Die eigenen Zugaenge kommen auch mit den
+        /// Terminals; die zweite Anmeldung derselben Komponente unter demselben Key ist ein Leerlauf.
+        /// </summary>
+        internal static void RegisterPaymentSettings(IServiceCollection services)
+        {
+            services.RegisterSettingsModule<PaymentAccountSettings>(m =>
+            {
+                m.Key = "payments.account";
+                m.TitleResource = typeof(PaymentMessages);
+                m.TitleKey = "Payments_Title";
+                m.Icon = global::MudBlazor.Icons.Material.Filled.Payments;
+                m.Order = 500;
+                m.RequiredPermissions = PaymentPermissions;
+                m.RequiredFeatures = PaymentFeature;
+            });
+            RegisterOwnAccessSettings(services);
+        }
+
+        /// <summary>Reiter "Terminals" (Achse C) samt den eigenen Zugaengen.</summary>
+        internal static void RegisterTerminalSettings(IServiceCollection services)
+        {
+            services.RegisterSettingsModule<TerminalsSettings>(m =>
+            {
+                m.Key = "payments.terminals";
+                m.TitleResource = typeof(PaymentMessages);
+                m.TitleKey = "Terminals_Title";
+                m.Icon = global::MudBlazor.Icons.Material.Filled.PointOfSale;
+                m.Order = 520;
+                m.RequiredPermissions = PaymentPermissions;
+                m.RequiredFeatures = PaymentFeature;
+            });
+            RegisterOwnAccessSettings(services);
+        }
+
+        private static void RegisterOwnAccessSettings(IServiceCollection services)
+            => services.RegisterSettingsModule<OwnAccessSettings>(m =>
+            {
+                m.Key = "payments.ownaccess";
+                m.TitleResource = typeof(PaymentMessages);
+                m.TitleKey = "OwnAccess_Title";
+                m.Icon = global::MudBlazor.Icons.Material.Filled.VpnKey;
+                m.Order = 510;
+                m.RequiredPermissions = PaymentPermissions;
+                m.RequiredFeatures = PaymentFeature;
+            });
+
+        /// <summary>Dieselben Rechte wie die SecureView der Zahlungsseiten.</summary>
+        private const string PaymentPermissions = "TenantPayments.View,TenantPayments.Manage,TenantAdmin,Sysadmin";
+
+        private const string PaymentFeature = "TenantPayments";
 
         /// <summary>
         /// Die Terminal-Seite liegt im selben Assembly wie die übrigen Ansichten und wird mit ihnen

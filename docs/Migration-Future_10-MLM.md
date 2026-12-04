@@ -10976,3 +10976,37 @@ eigenen Reiter und ihr eigenes Speichern:
 `OnboardingSettingsModulesTest`: Keys und Reihenfolge flach und im Baum, Komponenten und Rechte, alle Titel in der
 Resource vorhanden. Die Reiter selbst und die beiden Handler-Methoden haben keinen eigenen Test. Sie brauchen einen
 Onboarding-Kontext, und den hat das Testprojekt nicht.
+
+## 132. Abo und Zahlungen als Reiter der Mandanten-Einstellungen — **kein Schema-Change, additiv**
+
+`docs/ISSUE-TenantSettings-Module.md`, Schritt 3. Die Inhalte der Mandanten-Seiten von BillingViews sind eigene
+Komponenten. Die bisherigen Seiten sind Hüllen darum (`SettingsModuleRedirect`, §130.4).
+
+| Key | Komponente | Bisherige Seite (bleibt) | Angemeldet mit | Order |
+|---|---|---|---|---|
+| `billing.subscription` | `SubscriptionSettings` | `/Account/Manage/Subscription` | `AddMudBlazorBillingViews` | 400 |
+| `payments.account` | `PaymentAccountSettings` | `/Account/Manage/Payments` | `AddMudBlazorPaymentViews` (`ActivatePaymentViews`) | 500 |
+| `payments.ownaccess` | `OwnAccessSettings` | `/Account/Manage/Payments/OwnAccess` | Zahlungs- **oder** Terminal-Ansichten | 510 |
+| `payments.terminals` | `TerminalsSettings` | `/Account/Manage/Payments/Terminals` | `AddMudBlazorTerminalViews` (`ActivateTerminalViews`) | 520 |
+
+- **Rechte und Features** wie bisher auf den Seiten: Das Abo braucht `ManageSubscription`, `TenantAdmin` oder
+  `Sysadmin`. Die Zahlungs-Reiter brauchen das Feature `TenantPayments` und eines von `TenantPayments.View/Manage`,
+  `TenantAdmin` oder `Sysadmin`.
+- **Rücksprünge:** Stripe-Checkout (`?checkout=…`) und Stripe-Connect (`/billing/connect/return` →
+  `PaymentsManagePath` mit `?connect=…`) springen weiterhin auf die bisherigen Routen. Ist die Seite aktiv, leiten
+  diese samt Abfrage-Parametern auf den Reiter weiter. Die Reiter lesen die Parameter wie vorher
+  (`[SupplyParameterFromQuery]`). An `PaymentsManagePath` und den Rücksprung-URLs ändert sich nichts.
+- **Überschrift:** Die Seitenüberschrift (h5) und `PageTitle` stehen in der Hülle, nicht im Reiter. In
+  `/TenantSettings` trägt der Reiter seinen Titel.
+- **Bleibt eigenständig:** `/Account/Manage/Payments/Sales` (ein Bericht; der Verweis darauf steht weiter im
+  Zahlungs-Reiter), `/Administration/Payments` und die Abo-Verwaltung der Plattform (`/Billing/*`).
+- **Doppelte Anmeldung:** Meldet ein zweiter Weg dieselbe Komponente unter demselben Key an, ist das jetzt ein
+  Leerlauf (`RegisterSettingsModule`, Nachtrag zu §130.1). Eine **andere** Komponente unter einem bekannten Key bleibt
+  ein Fehler im Log.
+- Beispiel MiniStore (die Kasse fasst Terminals und Geräte zusammen): `"DisabledModules": [ "payments.terminals" ]`.
+  Die Seite `/Account/Manage/Payments/Terminals` bleibt dann direkt erreichbar.
+
+**Tests:** `BillingSettingsModulesTests` (BillingViews.Test): welche Ansicht welche Reiter mitbringt, ein gemeinsamer
+Reiter für die eigenen Zugänge, Rechte und Feature, Titel in der Resource. Dazu `SettingsModuleRegistryTest`: gleiche
+Komponente unter gleichem Key ist kein Fehler. `BillingViews` gibt seine Interna für das Testprojekt frei
+(`InternalsVisibleTo`).

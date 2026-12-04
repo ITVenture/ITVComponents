@@ -22,7 +22,8 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
         /// <summary>
         /// Registers a component as a section (tab) of the tenant settings page. Call it from the module's own
         /// registration, next to the services the component injects. Registering costs nothing when the page is
-        /// not active.
+        /// not active. Registering the same component under the same key again is ignored; a different component
+        /// under a known key is reported as a duplicate.
         /// </summary>
         /// <typeparam name="TComponent">the component shown as the content of the tab</typeparam>
         /// <param name="services">the service collection</param>
@@ -45,7 +46,18 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
                     nameof(configure));
             }
 
-            services.AddSingleton(descriptor);
+            // The same component under the same key from a second registration path (e.g. two view sets that both
+            // bring a shared section) is one section, not a conflict. A different component under the key stays a
+            // conflict and is reported by the registry.
+            var alreadyThere = services.Any(d => d.ServiceType == typeof(SettingsModuleDescriptor)
+                                                 && d.ImplementationInstance is SettingsModuleDescriptor existing
+                                                 && existing.ComponentType == descriptor.ComponentType
+                                                 && existing.Key.Equals(descriptor.Key, StringComparison.OrdinalIgnoreCase));
+            if (!alreadyThere)
+            {
+                services.AddSingleton(descriptor);
+            }
+
             return services.AddTenantSettingsRegistry();
         }
 

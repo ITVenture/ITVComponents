@@ -1,6 +1,6 @@
 # ISSUE: Modul `TenantSettings` – Mandanten-Einstellungen auf einer Seite mit Reitern
 
-**Status:** Schritte 1–2 umgesetzt (Leitfaden §130, §131), Schritte 3–5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE288 · **Umfang:** nur Blazor (MVC unverändert)
+**Status:** Schritte 1–3 umgesetzt (Leitfaden §130–§132), Schritte 4–5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE288 · **Umfang:** nur Blazor (MVC unverändert)
 
 ## Worum es geht
 

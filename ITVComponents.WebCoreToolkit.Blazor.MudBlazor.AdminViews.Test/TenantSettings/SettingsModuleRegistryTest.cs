@@ -51,6 +51,18 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSe
         }
 
         [TestMethod]
+        public void SameComponentUnderTheSameKey_FromTwoPaths_IsOneSection_WithoutError()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "payments.ownaccess"; m.Title = "first"; })
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "Payments.OwnAccess"; m.Title = "second"; }));
+
+            Assert.AreEqual(1, registry.Modules.Count);
+            Assert.AreEqual("first", registry.Modules[0].Title);
+            Assert.IsFalse(Logged(LogLevel.Error, "registered twice"));
+        }
+
+        [TestMethod]
         public void DisabledModules_HideByKeyAndByPrefixPattern()
         {
             var registry = Build(s => s
