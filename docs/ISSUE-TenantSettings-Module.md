@@ -1,6 +1,6 @@
 # ISSUE: Modul `TenantSettings` – Mandanten-Einstellungen auf einer Seite mit Reitern
 
-**Status:** Schritte 1–4 umgesetzt (Leitfaden §130–§133), Schritt 5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE289 · **Umfang:** nur Blazor (MVC unverändert)
+**Status:** Schritte 1–4 umgesetzt (Leitfaden §130–§133, Ergänzungen §134–§138), Schritt 5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE290 · **Umfang:** nur Blazor (MVC unverändert)
 
 ## Worum es geht
 
@@ -150,7 +150,7 @@ den Rücksprung direkt auf den Deep-Link zu setzen, wenn der Reiter aktiv ist.
 
 ## Einbau in einer Anwendung (Host)
 
-Ab 5.0.0-PRE289 stehen die Schritte 1–4 im Toolkit (Leitfaden §130–§133). Hier steht, was eine Anwendung tun muss, um
+Ab 5.0.0-PRE289 stehen die Schritte 1–4 im Toolkit (Leitfaden §130–§133), ab 5.0.0-PRE290 auch Layout, zuschaltbare Reiter, „Meine Mandanten", Baum-Auswahl beim Anlegen und `ModuleOrder` (§134–§138). Hier steht, was eine Anwendung tun muss, um
 die Seite zu nutzen. Am Beispiel MiniStore, gilt aber für jeden Host.
 
 ### 1. Seite einschalten
