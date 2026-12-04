@@ -1,0 +1,137 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Shared
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Stellung eines neuen Mandanten im Baum (Leitfaden §136): oberste Ebene oder unter einem der eigenen Mandanten,
+   letzteres ueber einen Baum im Aufklappmenue. "Oberste Ebene" folgt weiter den Systemeinstellungen: mit
+   DefaultParentTenant landet der Mandant darunter (TopLevelParent). Value null = oberste Ebene. *@
+
+<MudPaper Class="pa-4 mb-3" Outlined="true">
+    <MudText Typo="Typo.subtitle1">@L["Onb_ParentPlacement"]</MudText>
+
+    @if (!ParentRequired)
+    {
+        <MudRadioGroup T="bool" Value="underOwn" ValueChanged="SetModeAsync">
+            <MudRadio T="bool" Value="false" Color="Color.Primary">@L["Onb_Parent_TopLevel"]</MudRadio>
+            <MudRadio T="bool" Value="true" Color="Color.Primary" Disabled="@(Items.Count == 0)">@L["Onb_Parent_UnderOwn"]</MudRadio>
+        </MudRadioGroup>
+        @if (!underOwn)
+        {
+            <MudText Typo="Typo.caption">
+                @(string.IsNullOrEmpty(TopLevelParent) ? L["Onb_Parent_TopLevelHint"] : L["Onb_Parent_TopLevelDefault", TopLevelParent])
+            </MudText>
+        }
+    }
+
+    @if (underOwn || ParentRequired)
+    {
+        @if (Items.Count == 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@L["Onb_Parent_NoneAvailable"]</MudAlert>
+        }
+        else
+        {
+            <MudMenu @ref="menu" FullWidth="true" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft"
+                     MaxHeight="400" Class="mt-2" AriaLabel="@L["Onb_ParentTenant"]">
+                <ActivatorContent>
+                    <MudTextField T="string" Value="@SelectedName" Label="@L["Onb_ParentTenant"]" ReadOnly="true"
+                                  Required="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ArrowDropDown" />
+                </ActivatorContent>
+                <ChildContent>
+                    <div class="pa-2" style="min-width:20rem">
+                        <MudTreeView T="int" Items="@tree" SelectionMode="SelectionMode.SingleSelection"
+                                     SelectedValue="@(Value ?? 0)" SelectedValueChanged="PickAsync" Dense="true" Hover="true" />
+                    </div>
+                </ChildContent>
+            </MudMenu>
+        }
+    }
+</MudPaper>
+
+@code {
+    /// <summary>The picked parent tenant; null for a top-level tenant.</summary>
+    [Parameter] public int? Value { get; set; }
+
+    [Parameter] public EventCallback<int?> ValueChanged { get; set; }
+
+    /// <summary>The user's own tenants; <see cref="TenantPickerItem.ParentTenantId"/> arranges them as a tree.</summary>
+    [Parameter] public IReadOnlyList<TenantPickerItem> Items { get; set; } = Array.Empty<TenantPickerItem>();
+
+    /// <summary>Top level not allowed: only the tree is offered, and a tenant is preselected.</summary>
+    [Parameter] public bool ParentRequired { get; set; }
+
+    /// <summary>The configured default parent a top-level tenant is placed under, if any.</summary>
+    [Parameter] public string? TopLevelParent { get; set; }
+
+    private MudMenu? menu;
+    private bool underOwn;
+    private IReadOnlyCollection<TreeItemData<int>> tree = Array.Empty<TreeItemData<int>>();
+    private IReadOnlyList<TenantPickerItem>? builtFor;
+
+    private string? SelectedName => Items.FirstOrDefault(i => i.TenantId == Value)?.DisplayName;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!ReferenceEquals(builtFor, Items))
+        {
+            builtFor = Items;
+            tree = BuildTree(Items);
+        }
+
+        underOwn = Value is not null || ParentRequired;
+        if (ParentRequired && Value is null && Items.Count != 0)
+        {
+            await ValueChanged.InvokeAsync(FirstRoot());
+        }
+    }
+
+    private async Task SetModeAsync(bool below)
+    {
+        underOwn = below;
+        // Unter einem eigenen Mandanten: einen vorbelegen, damit nie "unter - aber wem?" offen bleibt.
+        await ValueChanged.InvokeAsync(below ? Value ?? FirstRoot() : null);
+    }
+
+    private async Task PickAsync(int tenantId)
+    {
+        // 0 = erneuter Klick hebt die Auswahl im Baum auf; die bisherige Wahl bleibt dann stehen.
+        if (tenantId != 0 && tenantId != Value)
+        {
+            await ValueChanged.InvokeAsync(tenantId);
+        }
+
+        if (menu is not null)
+        {
+            await menu.CloseMenuAsync();
+        }
+    }
+
+    private int? FirstRoot()
+        => (Items.FirstOrDefault(i => i.ParentTenantId is null) ?? Items.FirstOrDefault())?.TenantId;
+
+    internal static IReadOnlyCollection<TreeItemData<int>> BuildTree(IReadOnlyList<TenantPickerItem> items)
+    {
+        var known = items.Select(i => i.TenantId).ToHashSet();
+        var byParent = items.ToLookup(i => i.ParentTenantId is int p && known.Contains(p) ? p : (int?)null);
+
+        List<TreeItemData<int>> Level(int? parent, HashSet<int> path)
+            => byParent[parent]
+                .Where(i => !path.Contains(i.TenantId))
+                .Select(i =>
+                {
+                    var children = Level(i.TenantId, new HashSet<int>(path) { i.TenantId });
+                    return new TreeItemData<int>
+                    {
+                        Value = i.TenantId,
+                        Text = i.DisplayName,
+                        Icon = Icons.Material.Filled.Business,
+                        Expanded = true,
+                        Expandable = children.Count != 0,
+                        Children = children.Count != 0 ? children : null
+                    };
+                })
+                .ToList();
+
+        return Level(null, new HashSet<int>());
+    }
+}

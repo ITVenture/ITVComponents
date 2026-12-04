@@ -72,6 +72,16 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
             => services.ConfigureTenantSettings(o => o.DisabledModules.Add(keyOrPattern));
 
         /// <summary>
+        /// Shows a section that is off by default (<see cref="SettingsModuleDescriptor.OptIn"/>), the code variant of
+        /// <see cref="TenantSettingsOptions.EnabledModules"/>. Accepts a key or a <c>prefix.*</c> pattern.
+        /// </summary>
+        /// <param name="services">the service collection</param>
+        /// <param name="keyOrPattern">the key, or a pattern ending in <c>.*</c></param>
+        /// <returns>the service collection for chaining</returns>
+        public static IServiceCollection EnableSettingsModule(this IServiceCollection services, string keyOrPattern)
+            => services.ConfigureTenantSettings(o => o.EnabledModules.Add(keyOrPattern));
+
+        /// <summary>
         /// Changes the <see cref="TenantSettingsOptions"/>. The AdminViews WebPart uses it for its
         /// <c>TenantSettings</c> section; several calls add up.
         /// </summary>

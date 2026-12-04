@@ -148,4 +148,10 @@
   <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Sans valeur propre, {0} s&apos;applique.</value></data>
   <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Sans valeur propre, {0} s&apos;applique.</value></data>
   <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>La langue et le fuseau horaire n&apos;ont pas pu être chargés.</value></data>
+  <data name="Onb_ParentPlacement" xml:space="preserve"><value>Position dans l'arborescence des locataires</value></data>
+  <data name="Onb_Parent_TopLevel" xml:space="preserve"><value>Locataire de premier niveau</value></data>
+  <data name="Onb_Parent_UnderOwn" xml:space="preserve"><value>Sous l'un de mes locataires</value></data>
+  <data name="Onb_Parent_TopLevelHint" xml:space="preserve"><value>Le locataire est autonome, sans locataire parent.</value></data>
+  <data name="Onb_Parent_TopLevelDefault" xml:space="preserve"><value>Selon les paramètres du système, il est créé sous « {0} ».</value></data>
+  <data name="Onb_Parent_NoneAvailable" xml:space="preserve"><value>Vous n'êtes membre d'aucun locataire sous lequel un nouveau pourrait être créé.</value></data>
 </root>

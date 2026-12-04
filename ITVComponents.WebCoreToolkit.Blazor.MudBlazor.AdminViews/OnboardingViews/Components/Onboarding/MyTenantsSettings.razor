@@ -1,0 +1,108 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Onboarding
+@using ITVComponents.WebCoreToolkit.Blazor.TenantSettings
+@using ITVComponents.WebCoreToolkit.Security
+@using ITVComponents.WebCoreToolkit.Blazor.Security
+
+@inject IOnboardingHandler Handler
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthState
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Die Mandanten des Benutzers: Liste, Einladungen annehmen, neuen Mandanten anlegen. Inhalt der Seite
+   /Account/Onboarding/MyTenants und - zuschaltbar (TenantSettings:EnabledModules, account.mytenants) - ein Reiter
+   der Mandanten-Einstellungen (Leitfaden §135). Ohne Route; die Seite bleibt die Landung nach der Registrierung. *@
+
+<MudStack Row="true" Justify="@(SettingsContext is null ? Justify.FlexEnd : Justify.SpaceBetween)" AlignItems="AlignItems.Center" Class="mb-3">
+    @if (SettingsContext is not null)
+    {
+        <MudText Typo="Typo.h6">@L["Onb_MyTenants"]</MudText>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               Href="@CreateLink" StartIcon="@Icons.Material.Filled.Add">
+        @L["Onb_Register"]
+    </MudButton>
+</MudStack>
+
+@if (loading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (tenants.Length == 0)
+{
+    <MudPaper Class="pa-4" Outlined="true">
+        <MudText Typo="Typo.body1">@L["Onb_NoTenants"]</MudText>
+    </MudPaper>
+}
+else
+{
+    <MudDataGrid T="ParticipatingTenantViewModel" Items="tenants" Hover="true" Dense="true">
+        <Columns>
+            <PropertyColumn Property="x => x.Name" Title="@(L["Onb_Col_Name"])" />
+            <PropertyColumn Property="x => x.ProfileType" Title="@(L["Onb_Col_Type"])" />
+            <PropertyColumn Property="x => x.DefaultEmail" Title="@(L["Onb_Col_Email"])" />
+            <PropertyColumn Property="x => x.StatusText" Title="@(L["Onb_Col_Status"])" />
+            <TemplateColumn T="ParticipatingTenantViewModel" Title="" Sortable="false">
+                <CellTemplate>
+                    @if (context.Item.Status == InvitationStatus.Pending)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                   OnClick="() => AcceptAsync(context.Item)">
+                            @L["Onb_AcceptInvitation"]
+                        </MudButton>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+}
+
+@code {
+    /// <summary>Set when shown as a tab of the tenant settings page; null on the page's own route.</summary>
+    [CascadingParameter] public TenantSettingsContext? SettingsContext { get; set; }
+
+    private ParticipatingTenantViewModel[] tenants = Array.Empty<ParticipatingTenantViewModel>();
+    private bool loading = true;
+
+    /// <summary>
+    /// The create page returns to MyTenants by itself. From the tab it comes back here instead: the current
+    /// address carries the tenant segment, which a fixed /Account/... target would lose.
+    /// </summary>
+    private string CreateLink => SettingsContext is null
+        ? "/Account/Onboarding/CreateTenant"
+        : $"/Account/Onboarding/CreateTenant?returnUrl={Uri.EscapeDataString(Nav.Uri)}";
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        loading = true;
+        try
+        {
+            var state = await AuthState.GetAuthenticationStateAsync();
+            if (state.User.Identity?.IsAuthenticated == true)
+            {
+                tenants = await Handler.ListMyTenantsAsync(state.User);
+            }
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task AcceptAsync(ParticipatingTenantViewModel item)
+    {
+        var state = await AuthState.GetAuthenticationStateAsync();
+        var ok = await Handler.AcceptInvitationAsync(state.User, item.BillingProfileId);
+        if (ok)
+        {
+            Snackbar.Add(L["Onb_InvitationAccepted"], Severity.Success);
+            await ReloadAsync();
+        }
+        else
+        {
+            Snackbar.Add(L["Onb_AcceptFailed"], Severity.Error);
+        }
+    }
+}

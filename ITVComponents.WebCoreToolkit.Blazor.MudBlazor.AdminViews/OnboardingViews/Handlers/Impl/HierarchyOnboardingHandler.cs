@@ -74,9 +74,11 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
             var cfg = setupOptions.ValueOrDefault;
             var hasDefault = !string.IsNullOrEmpty(cfg?.DefaultParentTenant);
             var allowRoot = cfg?.AllowRootTenantCreation ?? true;
-            // A forced default parent hides the picker (auto-assigned). Otherwise show it; a pick is only
-            // mandatory when roots are disallowed and there is no default to fall back to.
-            return new OnboardingParentPolicy(ShowPicker: !hasDefault, ParentRequired: !allowRoot && !hasDefault);
+            // The choice "top level" or "below one of my tenants" is always offered (§136). "Top level" still follows
+            // the system settings: with a DefaultParentTenant it lands below that one. A pick is only mandatory when
+            // roots are disallowed and there is no default to fall back to.
+            return new OnboardingParentPolicy(ShowPicker: true, ParentRequired: !allowRoot && !hasDefault,
+                TopLevelParent: hasDefault ? cfg!.DefaultParentTenant : null);
         }
     }
 
@@ -151,6 +153,16 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
 
         // A valid invitation token pins the parent and, optionally, the template/role to apply.
         var invitation = await ResolveInvitationAsync(db, input.InvitationToken, ct);
+
+        // Ein gewaehlter Elternmandant muss einer der eigenen sein (wie ListEligibleParentsAsync): die Auswahl kommt
+        // vom Client und darf keinen fremden Teilbaum oeffnen. Mit Einladung gilt deren Elternmandant.
+        if (invitation?.ParentTenantId == null && input.ParentTenantId is int requestedParent
+            && !await db.TenantUsers.AnyAsync(tu => tu.UserId == owner.Id && tu.Enabled == true && tu.TenantId == requestedParent, ct))
+        {
+            logger.LogWarning("Onboarding rejected: user {User} picked tenant {ParentTenantId} as parent, but is no enabled member of it.",
+                owner.Id, requestedParent);
+            return null;
+        }
 
         // Parent precedence: invitation wins; then explicit pick; then the configured DefaultParentTenant.
         // If still none and roots are disabled, reject onboarding so no further root tenants can be created.
@@ -528,14 +540,66 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
             return Array.Empty<TenantPickerItem>();
         }
 
-        using var db = dbFactory.CreateDbContext();
-        return await (from tu in db.TenantUsers.AsNoTracking()
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var own = await (from tu in db.TenantUsers.AsNoTracking()
             join t in db.Tenants.AsNoTracking() on tu.TenantId equals t.TenantId
             where tu.UserId == owner.Id && tu.Enabled == true
             orderby t.DisplayName, t.TenantName
-            select new TenantPickerItem(t.TenantId, t.DisplayName ?? t.TenantName))
-            .ToArrayAsync(ct);
+            select new { t.TenantId, Name = t.DisplayName ?? t.TenantName, t.ParentTenantId })
+            .ToListAsync(ct);
+
+        // Baum der eigenen Mandanten: Elternteil ist der naechste Vorfahre, der selbst in der Liste steht. Zwischen-
+        // stufen, an denen der Benutzer nicht beteiligt ist, werden uebersprungen, aber nie gezeigt.
+        var eligible = own.Select(t => t.TenantId).ToHashSet();
+        var parentOf = own.GroupBy(t => t.TenantId).ToDictionary(g => g.Key, g => g.First().ParentTenantId);
+        var open = own.Where(t => t.ParentTenantId is int p && !eligible.Contains(p))
+            .Select(t => t.ParentTenantId!.Value).Distinct().ToList();
+        for (var depth = 0; open.Count != 0 && depth < MaxTreeDepth; depth++)
+        {
+            var batch = open;
+            var rows = await db.Tenants.AsNoTracking()
+                .Where(t => batch.Contains(t.TenantId))
+                .Select(t => new { t.TenantId, t.ParentTenantId })
+                .ToListAsync(ct);
+            foreach (var row in rows)
+            {
+                parentOf[row.TenantId] = row.ParentTenantId;
+            }
+
+            open = rows.Where(r => r.ParentTenantId is int p && !eligible.Contains(p) && !parentOf.ContainsKey(p))
+                .Select(r => r.ParentTenantId!.Value).Distinct().ToList();
+        }
+
+        if (open.Count != 0)
+        {
+            logger.LogWarning("The tenant tree above the tenants of user {User} is deeper than {Depth} levels or cyclic; the parent picker shows the remaining tenants at the top.",
+                owner.Id, MaxTreeDepth);
+        }
+
+        int? NearestEligibleAncestor(int tenantId)
+        {
+            var seen = new HashSet<int> { tenantId };
+            var current = parentOf.GetValueOrDefault(tenantId);
+            while (current is int c && seen.Add(c))
+            {
+                if (eligible.Contains(c))
+                {
+                    return c;
+                }
+
+                current = parentOf.GetValueOrDefault(c);
+            }
+
+            return null;
+        }
+
+        return own.GroupBy(t => t.TenantId).Select(g => g.First())
+            .Select(t => new TenantPickerItem(t.TenantId, t.Name, NearestEligibleAncestor(t.TenantId)))
+            .ToArray();
     }
+
+    /// <summary>Upper bound for walking up the tenant tree when building the parent picker.</summary>
+    private const int MaxTreeDepth = 32;
 
     /// <summary>
     /// Applies a tenant template and grants the admin role. An invitation may override the configured

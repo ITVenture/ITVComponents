@@ -11108,3 +11108,59 @@ Reiter oben (bis `sm`) und die Icon-Leiste (`xs`) bleiben MudBlazor-Standard.
 
 Umsetzung als isoliertes CSS (`TenantSettingsView.razor.css`). Es kommt über das Bundle der Anwendung
 (`<Anwendung>.styles.css`) an, wie das schon vorhandene CSS des Code-Editors in AdminViews.
+
+## 135. Zuschaltbare Reiter der Mandanten-Einstellungen; „Meine Mandanten" als Reiter — **kein Schema-Change, additiv**
+
+**Zuschaltbare Reiter:** Neu `SettingsModuleDescriptor.OptIn`. Ein solcher Reiter ist aus, bis der Host seinen Key in
+`TenantSettingsOptions.EnabledModules` nennt (WebPart `TenantSettings:EnabledModules`, im Code
+`services.EnableSettingsModule(key)`; Key oder `prefix.*`). `DisabledModules` geht vor. Einträge, die auf keinen
+zuschaltbaren Reiter passen, stehen beim Start als Warnung im Log. Für bestehende Reiter ändert sich nichts.
+
+**`account.mytenants`:** Der Inhalt von `/Account/Onboarding/MyTenants` liegt jetzt in `MyTenantsSettings` (Liste,
+Einladung annehmen, neuen Mandanten anlegen). Er ist als zuschaltbarer Reiter angemeldet, zusammen mit dem
+`IOnboardingHandler` (flach und Baum; Order 230, ohne Rechte: die Liste zeigt nur die Mandanten des Benutzers). Im Grunde
+ist das eine Benutzersicht. Wer weitere Filialen anlegt, sucht sie aber oft in den Einstellungen; darum zuschaltbar.
+
+- Die Seite selbst bleibt und leitet **nicht** um. Sie ist die erste Landung nach Registrierung und Mailbestätigung
+  (Abschluss des Onboardings, Standard-Mandant), liegt unter `/Account/` ausserhalb des Mandanten-Pfads und muss auch für
+  Benutzer ohne Mandanten gehen. Die Liste lädt jetzt erst nach diesen Schritten.
+- `/Account/Onboarding/CreateTenant` nimmt `returnUrl` an. Der Reiter übergibt seine eigene Adresse (mit
+  Mandanten-Segment). Abbrechen und Anlegen führen dorthin zurück, nach dem Anlegen mit vollem Neuladen. Adressen
+  ausserhalb der Anwendung werden verworfen (Warnung im Log); dann gilt wie bisher MyTenants.
+
+**Tests:** `SettingsModuleRegistryTest` (aus bis zugeschaltet, Muster, Abschalten geht vor, Warnung bei einem Eintrag
+ohne zuschaltbaren Reiter), `OnboardingSettingsModulesTest` (Key, Komponente, ohne Rechte, Reihenfolge, Titel).
+
+## 136. Neuer Mandant im Baum: oberste Ebene oder unter einem eigenen Mandanten — **kein Schema-Change; Verhalten bei `DefaultParentTenant` geändert**
+
+Beim Anlegen eines Mandanten (`/Account/Onboarding/CreateTenant`, Baum-Modus, ohne Einladung) wählt der Benutzer jetzt:
+
+- **Mandant der obersten Ebene:** Es gelten weiter die Systemeinstellungen. Mit `DefaultParentTenant` landet der Mandant
+  darunter (z. B. ADM), und die Maske sagt das. Ohne steht er an der Wurzel.
+- **Unter einem meiner Mandanten:** Auswahl in einem Baum im Aufklappmenü (`ParentTenantPicker`). Gezeigt werden die
+  Mandanten, an denen der Benutzer aktiv beteiligt ist. Sie hängen am nächsten Vorfahren, der selbst in der Liste steht;
+  Zwischenstufen ohne Beteiligung werden übersprungen, nie gezeigt. Beim Wechsel auf diese Option ist der erste Mandant
+  vorgewählt.
+
+Ist die oberste Ebene nicht erlaubt (`AllowRootTenantCreation = false` ohne `DefaultParentTenant`), gibt es nur den Baum.
+Ist der Benutzer an keinem Mandanten beteiligt, ist die zweite Option gesperrt.
+
+**Geändert:** Bisher blendete ein gesetzter `DefaultParentTenant` die Auswahl aus, und jeder neue Mandant landete dort.
+Jetzt erscheint die Auswahl auch dann. Wer den Mandanten unter einen eigenen stellt, weicht damit vom Standard ab; die
+Systemvorgabe gilt nur noch für „oberste Ebene".
+
+**Sicherheit:** Der Handler prüft jetzt, dass ein gewählter Elternmandant einer ist, an dem der Benutzer aktiv beteiligt
+ist. Sonst lehnt er die Anlage ab (Warnung im Log). Vorher übernahm er jede `ParentTenantId` aus dem Formular. Mit
+Einladung gilt wie bisher deren Elternmandant.
+
+**Verträge (additiv):** `TenantPickerItem` hat ein optionales drittes Feld `ParentTenantId` (Stellung im Baum der
+Liste), `OnboardingParentPolicy` ein optionales drittes Feld `TopLevelParent` (der konfigurierte Standard). Eigene
+`IOnboardingHandler` müssen nichts ändern; ohne `ParentTenantId` erscheint die Liste flach.
+
+**Texte:** `Onb_ParentPlacement`, `Onb_Parent_TopLevel`, `Onb_Parent_UnderOwn`, `Onb_Parent_TopLevelHint`,
+`Onb_Parent_TopLevelDefault`, `Onb_Parent_NoneAvailable` (en/de/fr/it). `Onb_ParentHint` wird nicht mehr verwendet.
+
+**Tests:** `ParentTenantPickerTest`: Baum aus der Liste (Elternteil ausserhalb = oben, ein Zyklus bricht nichts), oberste
+Ebene als Vorgabe mit Hinweis auf den Standard, Pflicht ohne oberste Ebene mit Vorwahl, ohne eigene Mandanten gesperrt.
+Den Aufbau der Liste und die Prüfung des Elternmandanten im Handler deckt kein Test ab: Für `HierarchyOnboardingHandler`
+gibt es keine Testumgebung mit Identity.

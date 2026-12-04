@@ -55,16 +55,8 @@
 
 @if (ShowParentTenantPicker)
 {
-    <MudPaper Class="pa-4 mb-3" Outlined="true">
-        <MudSelect T="int?" Value="Model.ParentTenantId" ValueChanged="v => Model.ParentTenantId = v"
-                   Label="@(L["Onb_ParentTenant"])" Clearable="@(!ParentRequired)" Required="@ParentRequired" Dense="true">
-            @foreach (var t in EligibleParents)
-            {
-                <MudSelectItem T="int?" Value="@((int?)t.TenantId)">@t.DisplayName</MudSelectItem>
-            }
-        </MudSelect>
-        <MudText Typo="Typo.caption" Class="mt-1">@L["Onb_ParentHint"]</MudText>
-    </MudPaper>
+    <ParentTenantPicker @bind-Value="Model.ParentTenantId" Items="EligibleParents"
+                        ParentRequired="ParentRequired" TopLevelParent="@TopLevelParent" />
 }
 
 <AddressEditor Title="@(L["Onb_DefaultAddress"])" Address="Model.DefaultAddress" />
@@ -125,6 +117,9 @@
 
     /// <summary>When true, a parent tenant must be picked (roots disallowed, no default fallback configured).</summary>
     [Parameter] public bool ParentRequired { get; set; }
+
+    /// <summary>The configured default parent a "top-level" tenant is placed under (system settings), if any.</summary>
+    [Parameter] public string? TopLevelParent { get; set; }
 
     /// <summary>Tenants the user may pick as a parent. Empty for the flat strategy.</summary>
     [Parameter] public IReadOnlyList<TenantPickerItem> EligibleParents { get; set; } = Array.Empty<TenantPickerItem>();

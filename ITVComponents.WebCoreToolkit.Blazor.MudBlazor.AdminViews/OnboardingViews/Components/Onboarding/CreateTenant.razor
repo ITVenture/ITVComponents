@@ -5,6 +5,7 @@
 @using System.Globalization
 @using System.Security.Claims
 @using System.Text.Json.Nodes
+@using Microsoft.Extensions.Logging
 @using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Shared
 @using ITVComponents.WebCoreToolkit.EntityFramework.Onboarding.Shared.Consent
 @attribute [Authorize]
@@ -16,6 +17,7 @@
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
 @inject IStringLocalizer<OnboardingMessages> L
+@inject ILogger<CreateTenant> Logger
 
 <PageTitle>@L["Onb_Register"]</PageTitle>
 
@@ -31,6 +33,7 @@
         <BillingProfileForm @ref="profileForm" Model="model"
                             ShowParentTenantPicker="@(!HasInvitation && Handler.ParentPolicy.ShowPicker)"
                             ParentRequired="@(!HasInvitation && Handler.ParentPolicy.ParentRequired)"
+                            TopLevelParent="@Handler.ParentPolicy.TopLevelParent"
                             EligibleParents="parents"
                             CustomTabs="customTabs"
                             CustomInfo="customCtx"
@@ -43,7 +46,7 @@
         }
 
         <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2" Class="mt-3">
-            <MudButton Href="/Account/Onboarding/MyTenants" Variant="Variant.Text" Color="Color.Default">@L["Onb_Cancel"]</MudButton>
+            <MudButton Href="@ReturnTarget" Variant="Variant.Text" Color="Color.Default">@L["Onb_Cancel"]</MudButton>
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="busy">
                 @(busy ? L["Onb_Creating"].Value : L["Onb_CreateTenant"].Value)
             </MudButton>
@@ -69,6 +72,43 @@
     private string? InvitationToken { get; set; }
 
     private bool HasInvitation => !string.IsNullOrEmpty(InvitationToken);
+
+    /// <summary>Where cancel and success lead: set by the MyTenants tab of the tenant settings (§135).</summary>
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnUrl { get; set; }
+
+    private const string DefaultReturn = "/Account/Onboarding/MyTenants";
+
+    /// <summary>
+    /// <see cref="ReturnUrl"/> if it stays on this application (same scheme and host, or a root-relative path),
+    /// else MyTenants - the parameter comes from the address bar and must not lead elsewhere.
+    /// </summary>
+    private string ReturnTarget
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(ReturnUrl))
+            {
+                return DefaultReturn;
+            }
+
+            if (ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//", StringComparison.Ordinal) && !ReturnUrl.StartsWith("/\\", StringComparison.Ordinal))
+            {
+                return ReturnUrl;
+            }
+
+            var baseUri = new Uri(Nav.BaseUri);
+            if (Uri.TryCreate(ReturnUrl, UriKind.Absolute, out var target)
+                && target.Scheme == baseUri.Scheme
+                && string.Equals(target.Authority, baseUri.Authority, StringComparison.OrdinalIgnoreCase))
+            {
+                return target.ToString();
+            }
+
+            Logger.LogWarning("Return address '{ReturnUrl}' of the create-tenant page leaves the application; MyTenants is used instead.", ReturnUrl);
+            return DefaultReturn;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -149,7 +189,9 @@
             }
 
             Snackbar.Add(L["Onb_TenantCreated"], Severity.Success);
-            Nav.NavigateTo("/Account/Onboarding/MyTenants");
+            // Aus dem Reiter der Mandanten-Einstellungen: voll neu laden, damit der neue Mandant in der Liste
+            // und im Mandantenwechsler steht.
+            Nav.NavigateTo(ReturnTarget, forceLoad: ReturnTarget != DefaultReturn);
         }
         finally
         {

@@ -233,4 +233,10 @@
   <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Without an own value, {0} applies.</value></data>
   <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Without an own value, {0} applies.</value></data>
   <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>Language and time zone could not be loaded.</value></data>
+  <data name="Onb_ParentPlacement" xml:space="preserve"><value>Position in the tenant tree</value></data>
+  <data name="Onb_Parent_TopLevel" xml:space="preserve"><value>Top-level tenant</value></data>
+  <data name="Onb_Parent_UnderOwn" xml:space="preserve"><value>Below one of my tenants</value></data>
+  <data name="Onb_Parent_TopLevelHint" xml:space="preserve"><value>The tenant stands on its own, without a parent tenant.</value></data>
+  <data name="Onb_Parent_TopLevelDefault" xml:space="preserve"><value>As set in the system settings, it is created below "{0}".</value></data>
+  <data name="Onb_Parent_NoneAvailable" xml:space="preserve"><value>You are not a member of any tenant a new one could be created below.</value></data>
 </root>

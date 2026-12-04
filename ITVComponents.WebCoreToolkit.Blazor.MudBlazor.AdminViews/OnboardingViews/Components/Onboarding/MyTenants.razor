@@ -12,59 +12,32 @@
 @inject IOnboardingHandler Handler
 @inject IServiceProvider Services
 @inject NavigationManager Nav
-@inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthState
 @inject IStringLocalizer<OnboardingMessages> L
 @inject ILogger<MyTenants> Logger
 
 <PageTitle>@L["Onb_MyTenants"]</PageTitle>
 
+@* Der Inhalt liegt in MyTenantsSettings, der auch als zuschaltbarer Reiter der Mandanten-Einstellungen dient
+   (Leitfaden §135). Diese Seite leitet bewusst NICHT um: Sie ist die erste Landung nach Registrierung und
+   Mailbestaetigung (Abschluss des Onboardings, Standard-Mandant), liegt ausserhalb des Mandanten-Pfads und muss
+   auch fuer Benutzer ohne Mandanten funktionieren. *@
 <MudContainer MaxWidth="MaxWidth.Large" Class="my-4">
-    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
-        <MudText Typo="Typo.h4">@L["Onb_MyTenants"]</MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   Href="/Account/Onboarding/CreateTenant" StartIcon="@Icons.Material.Filled.Add">
-            @L["Onb_Register"]
-        </MudButton>
-    </MudStack>
+    <MudText Typo="Typo.h4" Class="mb-3">@L["Onb_MyTenants"]</MudText>
 
-    @if (loading)
+    @if (ready)
     {
-        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
-    }
-    else if (tenants.Length == 0)
-    {
-        <MudPaper Class="pa-4" Outlined="true">
-            <MudText Typo="Typo.body1">@L["Onb_NoTenants"]</MudText>
-        </MudPaper>
+        <MyTenantsSettings />
     }
     else
     {
-        <MudDataGrid T="ParticipatingTenantViewModel" Items="tenants" Hover="true" Dense="true">
-            <Columns>
-                <PropertyColumn Property="x => x.Name" Title="@(L["Onb_Col_Name"])" />
-                <PropertyColumn Property="x => x.ProfileType" Title="@(L["Onb_Col_Type"])" />
-                <PropertyColumn Property="x => x.DefaultEmail" Title="@(L["Onb_Col_Email"])" />
-                <PropertyColumn Property="x => x.StatusText" Title="@(L["Onb_Col_Status"])" />
-                <TemplateColumn T="ParticipatingTenantViewModel" Title="" Sortable="false">
-                    <CellTemplate>
-                        @if (context.Item.Status == InvitationStatus.Pending)
-                        {
-                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
-                                       OnClick="() => AcceptAsync(context.Item)">
-                                @L["Onb_AcceptInvitation"]
-                            </MudButton>
-                        }
-                    </CellTemplate>
-                </TemplateColumn>
-            </Columns>
-        </MudDataGrid>
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
     }
 </MudContainer>
 
 @code {
-    private ParticipatingTenantViewModel[] tenants = Array.Empty<ParticipatingTenantViewModel>();
-    private bool loading = true;
+    // Die Liste erst nach Abschluss/Zuweisung laden, sonst fehlte ein soeben angelegter Mandant darin.
+    private bool ready;
 
     protected override async Task OnInitializedAsync()
     {
@@ -128,7 +101,7 @@
             Logger.LogDebug("Onboarding completion deferred to the interactive pass (current pass: {Renderer}).",
                 RendererInfo.Name);
         }
-        await ReloadAsync();
+        ready = true;
     }
 
     private const string PageRoute = "Account/Onboarding/MyTenants";
@@ -187,37 +160,5 @@
         }
 
         return $"{baseUri}{prefix}/{PageRoute}";
-    }
-
-    private async Task ReloadAsync()
-    {
-        loading = true;
-        try
-        {
-            var state = await AuthState.GetAuthenticationStateAsync();
-            if (state.User.Identity?.IsAuthenticated == true)
-            {
-                tenants = await Handler.ListMyTenantsAsync(state.User);
-            }
-        }
-        finally
-        {
-            loading = false;
-        }
-    }
-
-    private async Task AcceptAsync(ParticipatingTenantViewModel item)
-    {
-        var state = await AuthState.GetAuthenticationStateAsync();
-        var ok = await Handler.AcceptInvitationAsync(state.User, item.BillingProfileId);
-        if (ok)
-        {
-            Snackbar.Add(L["Onb_InvitationAccepted"], Severity.Success);
-            await ReloadAsync();
-        }
-        else
-        {
-            Snackbar.Add(L["Onb_AcceptFailed"], Severity.Error);
-        }
     }
 }

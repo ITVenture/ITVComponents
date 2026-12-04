@@ -8,6 +8,7 @@ using ITVComponents.WebCoreToolkit.Security;
 using ITVComponents.WebCoreToolkit.EntityFramework.Onboarding.Tree;
 using ITVComponents.WebCoreToolkit.Extensions;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin;
+using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Onboarding;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Extensibility;
 using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Handlers;
@@ -51,6 +52,7 @@ public static class DependencyInjectionExtensions
         if (partTypeLoadBehavior.ShouldLoadType(typeof(OnboardingHandler<>)))
         {
             services.AddScoped<IOnboardingHandler, OnboardingHandler<TContext>>();
+            RegisterMyTenantsSettings(services);
         }
 
         if (partTypeLoadBehavior.ShouldLoadType(typeof(FlatTenantInvitationHandler<>)))
@@ -93,6 +95,7 @@ public static class DependencyInjectionExtensions
         if (partTypeLoadBehavior.ShouldLoadType(typeof(HierarchyOnboardingHandler<>)))
         {
             services.AddScoped<IOnboardingHandler, HierarchyOnboardingHandler<TContext>>();
+            RegisterMyTenantsSettings(services);
         }
 
         if (partTypeLoadBehavior.ShouldLoadType(typeof(HierarchyTenantInvitationHandler<>)))
@@ -109,6 +112,22 @@ public static class DependencyInjectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// „Meine Mandanten" als zuschaltbarer Reiter der Mandanten-Einstellungen (Leitfaden §135): aus, solange der Host
+    /// <c>account.mytenants</c> nicht in <c>TenantSettings:EnabledModules</c> nennt. Ohne Rechte: Die Liste zeigt nur
+    /// die Mandanten des angemeldeten Benutzers, wie die Seite /Account/Onboarding/MyTenants.
+    /// </summary>
+    internal static void RegisterMyTenantsSettings(IServiceCollection services)
+        => services.RegisterSettingsModule<MyTenantsSettings>(m =>
+        {
+            m.Key = "account.mytenants";
+            m.TitleResource = typeof(OnboardingMessages);
+            m.TitleKey = "Onb_MyTenants";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.Business;
+            m.Order = 230;
+            m.OptIn = true;
+        });
 
     /// <summary>
     /// Die Reiter der Mandanten-Administration in den Mandanten-Einstellungen (Leitfaden §131). Nur zusammen mit dem

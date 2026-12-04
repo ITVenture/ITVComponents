@@ -107,16 +107,19 @@ public interface IOnboardingHandler
 
 /// <summary>
 /// Compact tenant projection used to populate parent-tenant pickers in the create-tenant flow.
+/// <paramref name="ParentTenantId"/> places the entry in a tree: the nearest ancestor that is itself part of the same
+/// list, or null for an entry shown at the top. Lists that are not trees leave it null.
 /// </summary>
-public record TenantPickerItem(int TenantId, string DisplayName);
+public record TenantPickerItem(int TenantId, string DisplayName, int? ParentTenantId = null);
 
 /// <summary>
 /// Drives the parent-tenant picker in the create-tenant page. <paramref name="ShowPicker"/> is false
 /// when a default parent is forced (auto-assigned) or the flat strategy is active.
 /// <paramref name="ParentRequired"/> is true when root tenants are disallowed and no default parent
-/// exists, i.e. the user must pick a parent.
+/// exists, i.e. the user must pick a parent. <paramref name="TopLevelParent"/> names the configured
+/// <c>DefaultParentTenant</c> a "top-level" tenant is placed under; null places it at the root.
 /// </summary>
-public record OnboardingParentPolicy(bool ShowPicker, bool ParentRequired);
+public record OnboardingParentPolicy(bool ShowPicker, bool ParentRequired, string? TopLevelParent = null);
 
 /// <summary>
 /// Input for <see cref="IOnboardingHandler.StartOnboardingAsync"/>: the account credentials plus the

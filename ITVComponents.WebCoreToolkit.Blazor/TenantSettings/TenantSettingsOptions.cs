@@ -22,5 +22,12 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
         /// reported as a warning at start.
         /// </summary>
         public List<string> DisabledModules { get; set; } = new();
+
+        /// <summary>
+        /// Sections that are off by default (<see cref="SettingsModuleDescriptor.OptIn"/>) and shall show, by key or
+        /// <c>prefix.*</c> pattern. Has no effect on other sections; an entry in <see cref="DisabledModules"/> wins.
+        /// Entries matching no opt-in section are reported as a warning at start.
+        /// </summary>
+        public List<string> EnabledModules { get; set; } = new();
     }
 }

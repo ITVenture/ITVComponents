@@ -54,5 +54,13 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
         /// Empty means no restriction.
         /// </summary>
         public string? RequiredFeatures { get; set; }
+
+        /// <summary>
+        /// When true, the section is off by default and only shows when the host lists its key in
+        /// <see cref="TenantSettingsOptions.EnabledModules"/>. Meant for sections whose content has a home of its
+        /// own elsewhere and which some applications prefer to find among the tenant settings as well.
+        /// <see cref="TenantSettingsOptions.DisabledModules"/> still wins.
+        /// </summary>
+        public bool OptIn { get; set; }
     }
 }

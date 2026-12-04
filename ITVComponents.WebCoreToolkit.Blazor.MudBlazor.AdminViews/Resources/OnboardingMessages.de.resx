@@ -188,4 +188,10 @@
   <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Ohne eigenen Wert gilt {0}.</value></data>
   <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Ohne eigenen Wert gilt {0}.</value></data>
   <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>Sprache und Zeitzone konnten nicht geladen werden.</value></data>
+  <data name="Onb_ParentPlacement" xml:space="preserve"><value>Stellung im Mandantenbaum</value></data>
+  <data name="Onb_Parent_TopLevel" xml:space="preserve"><value>Mandant der obersten Ebene</value></data>
+  <data name="Onb_Parent_UnderOwn" xml:space="preserve"><value>Unter einem meiner Mandanten</value></data>
+  <data name="Onb_Parent_TopLevelHint" xml:space="preserve"><value>Der Mandant steht für sich, ohne übergeordneten Mandanten.</value></data>
+  <data name="Onb_Parent_TopLevelDefault" xml:space="preserve"><value>Gemäss den Systemeinstellungen wird er unter „{0}“ angelegt.</value></data>
+  <data name="Onb_Parent_NoneAvailable" xml:space="preserve"><value>Sie sind an keinem Mandanten beteiligt, unter dem ein neuer angelegt werden könnte.</value></data>
 </root>

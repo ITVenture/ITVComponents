@@ -160,7 +160,8 @@ Im WebPart von AdminViews (neben `Onboarding` und `Help`):
 ```json
 "TenantSettings": {
   "Activate": true,
-  "DisabledModules": [ "payments.terminals", "connectivity.clientapps", "connectivity.devicepairing" ]
+  "DisabledModules": [ "payments.terminals", "connectivity.clientapps", "connectivity.devicepairing" ],
+  "EnabledModules": [ "account.mytenants" ]
 }
 ```
 
@@ -169,6 +170,8 @@ Im WebPart von AdminViews (neben `Onboarding` und `Help`):
 - Ohne `Activate` ändert sich nichts: Alle alten Seiten verhalten sich wie bisher.
 - Ein Eintrag in `DisabledModules`, der auf keinen Reiter passt, steht beim Start als Warnung im Log, zusammen mit den
   angemeldeten Keys. `connectivity.*` würde auch `connectivity.credentials` ausblenden; darum einzeln aufzählen.
+- `EnabledModules` schaltet Reiter zu, die von Haus aus aus sind (in der Tabelle unten „zuschaltbar"). Für alle anderen
+  Reiter ändert ein Eintrag nichts und steht als Warnung im Log. `DisabledModules` geht vor (§135).
 
 ### 2. Welche Reiter das Toolkit mitbringt
 
@@ -181,6 +184,7 @@ Ein Reiter erscheint nur, wenn das zugehörige Modul aktiv ist und der Benutzer 
 | `tenant.users` | Benutzer | Onboarding-Admin | – |
 | `tenant.rolemappings` | Rollen-Zuordnung | Onboarding-Admin | – |
 | `tenant.subtenants` | Unter-Mandanten (nur Baum) | Onboarding-Admin | – |
+| `account.mytenants` | Meine Mandanten (**zuschaltbar**, ohne Rechte) | Onboarding | `/Account/Onboarding/MyTenants` (leitet **nicht** um) |
 | `tenant.consents` | Zustimmungen | Onboarding-Admin | – |
 | `billing.subscription` | Abo | `AddMudBlazorBillingViews` | `/Account/Manage/Subscription` |
 | `payments.account` | Zahlungskonto | `ActivatePaymentViews` | `/Account/Manage/Payments` |
@@ -194,6 +198,8 @@ Ein Reiter erscheint nur, wenn das zugehörige Modul aktiv ist und der Benutzer 
 Die alten Seiten leiten nur um, wenn die Seite aktiv, der Reiter nicht abgeschaltet und für den Benutzer sichtbar ist.
 Sonst zeigen sie den Inhalt wie bisher. Ein abgeschalteter Reiter bleibt also über seine alte Route erreichbar.
 Abfrage-Parameter gehen mit; die Rücksprünge von Stripe (Checkout, Connect) brauchen deshalb keine Anpassung.
+`/Account/Onboarding/MyTenants` ist die Ausnahme: Die Seite ist die erste Landung nach Registrierung und Mailbestätigung
+und muss auch ohne Mandanten gehen. Sie bleibt deshalb immer stehen, auch wenn der Reiter zugeschaltet ist.
 
 ### 3. Eigene Reiter anmelden
 

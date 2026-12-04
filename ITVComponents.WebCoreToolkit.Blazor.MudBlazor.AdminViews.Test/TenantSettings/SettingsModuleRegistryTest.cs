@@ -81,6 +81,49 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSe
         }
 
         [TestMethod]
+        public void OptInModule_IsOff_UntilEnabled()
+        {
+            var off = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address")
+                .RegisterSettingsModule<SectionB>(m => { m.Key = "account.mytenants"; m.OptIn = true; }));
+
+            CollectionAssert.AreEqual(new[] { "tenant.address" }, off.Modules.Select(m => m.Key).ToArray());
+            Assert.IsNull(off.Find("account.mytenants"));
+            Assert.IsTrue(off.IsRegistered("account.mytenants"));
+
+            var on = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address")
+                .RegisterSettingsModule<SectionB>(m => { m.Key = "account.mytenants"; m.OptIn = true; })
+                .EnableSettingsModule("Account.MyTenants"));
+
+            CollectionAssert.AreEqual(new[] { "account.mytenants", "tenant.address" }, on.Modules.Select(m => m.Key).ToArray());
+            Assert.IsFalse(Logged(LogLevel.Warning, "matches no opt-in"));
+        }
+
+        [TestMethod]
+        public void OptInModule_EnabledByPattern_DisabledStillWins()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "account.mytenants"; m.OptIn = true; })
+                .RegisterSettingsModule<SectionB>(m => { m.Key = "account.other"; m.OptIn = true; })
+                .ConfigureTenantSettings(o => o.EnabledModules.Add("account.*"))
+                .DisableSettingsModule("account.other"));
+
+            CollectionAssert.AreEqual(new[] { "account.mytenants" }, registry.Modules.Select(m => m.Key).ToArray());
+        }
+
+        [TestMethod]
+        public void EnabledEntry_MatchingNoOptInModule_IsWarned()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address")
+                .EnableSettingsModule("tenant.address"));
+
+            Assert.AreEqual(1, registry.Modules.Count, "Enabling a section that is on anyway changes nothing.");
+            Assert.IsTrue(Logged(LogLevel.Warning, "'tenant.address' matches no opt-in settings module"));
+        }
+
+        [TestMethod]
         public void DisabledEntry_MatchingNothing_IsWarned()
         {
             Build(s => s

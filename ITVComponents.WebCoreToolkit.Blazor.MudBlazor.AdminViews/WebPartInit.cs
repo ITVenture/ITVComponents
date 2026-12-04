@@ -80,6 +80,7 @@ public static class WebPartInit
 
             o.Activate |= tenantSettings.Activate;
             o.DisabledModules.AddRange(tenantSettings.DisabledModules ?? new List<string>());
+            o.EnabledModules.AddRange(tenantSettings.EnabledModules ?? new List<string>());
         });
 
         // Client-side assets emitted by the host's single <ITVentureReferences />.

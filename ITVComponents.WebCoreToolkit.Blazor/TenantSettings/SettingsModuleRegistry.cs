@@ -35,22 +35,23 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
                     descriptor.Key, first.ComponentType.FullName, descriptor.ComponentType.FullName);
             }
 
-            var disabled = (settings.DisabledModules ?? new List<string>())
-                .Select(n => n?.Trim() ?? string.Empty)
-                .ToList();
-            foreach (var entry in disabled.Where(n => n.Length == 0))
-            {
-                logger.LogWarning("An empty entry in TenantSettings:DisabledModules is ignored.");
-            }
-
-            var patterns = disabled.Where(n => n.Length != 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var patterns = Patterns(settings.DisabledModules, "DisabledModules", logger);
             foreach (var pattern in patterns.Where(p => !unique.Any(d => Matches(p, d.Key))))
             {
                 logger.LogWarning("TenantSettings:DisabledModules entry '{Entry}' matches no registered settings module; registered are: {Keys}.",
                     pattern, string.Join(", ", unique.Select(d => d.Key)));
             }
 
+            // Opt-in sections are off unless named here; for every other section an entry changes nothing.
+            var optIn = Patterns(settings.EnabledModules, "EnabledModules", logger);
+            foreach (var pattern in optIn.Where(p => !unique.Any(d => d.OptIn && Matches(p, d.Key))))
+            {
+                logger.LogWarning("TenantSettings:EnabledModules entry '{Entry}' matches no opt-in settings module; opt-in are: {Keys}.",
+                    pattern, string.Join(", ", unique.Where(d => d.OptIn).Select(d => d.Key)));
+            }
+
             Modules = unique
+                .Where(d => !d.OptIn || optIn.Any(p => Matches(p, d.Key)))
                 .Where(d => !patterns.Any(p => Matches(p, d.Key)))
                 .OrderBy(d => d.Order)
                 .ThenBy(d => d.Key, StringComparer.OrdinalIgnoreCase)
@@ -72,6 +73,18 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
             => !string.IsNullOrEmpty(key) && enabled.TryGetValue(key, out var retVal) ? retVal : null;
 
         public bool IsRegistered(string key) => !string.IsNullOrEmpty(key) && registered.Contains(key);
+
+        /// <summary>The trimmed, distinct, non-empty entries of a key list; empty entries are reported.</summary>
+        private static List<string> Patterns(List<string>? entries, string name, ILogger logger)
+        {
+            var trimmed = (entries ?? new List<string>()).Select(n => n?.Trim() ?? string.Empty).ToList();
+            if (trimmed.Any(n => n.Length == 0))
+            {
+                logger.LogWarning("An empty entry in TenantSettings:{Option} is ignored.", name);
+            }
+
+            return trimmed.Where(n => n.Length != 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
 
         /// <summary>Exact key, or a <c>prefix.*</c> entry that covers every key below the prefix.</summary>
         internal static bool Matches(string pattern, string key)

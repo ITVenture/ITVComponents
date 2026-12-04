@@ -1,5 +1,6 @@
 using System.Linq;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin;
+using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Onboarding;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Handlers;
 using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,12 +52,36 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSe
         }
 
         [TestMethod]
+        public void MyTenants_IsAnOptInTab_WithoutPermissions()
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            OnboardingExt.RegisterMyTenantsSettings(services);
+            OnboardingExt.RegisterTenantSettingsModules(services, hierarchy: true);
+            var off = services.BuildServiceProvider().GetRequiredService<ISettingsModuleRegistry>();
+            Assert.IsNull(off.Find("account.mytenants"), "Off unless the host enables it.");
+            Assert.IsTrue(off.IsRegistered("account.mytenants"));
+
+            services.EnableSettingsModule("account.mytenants");
+            var on = services.BuildServiceProvider().GetRequiredService<ISettingsModuleRegistry>();
+            var tab = on.Find("account.mytenants")!;
+            Assert.AreEqual(typeof(MyTenantsSettings), tab.ComponentType);
+            Assert.IsTrue(string.IsNullOrEmpty(tab.RequiredPermissions), "It lists the user's own tenants only, like its page.");
+            Assert.IsTrue(tab.OptIn);
+            CollectionAssert.AreEqual(
+                new[] { "tenant.address", "tenant.locale", "tenant.users", "tenant.rolemappings", "tenant.subtenants", "account.mytenants", "tenant.consents" },
+                on.Modules.Select(m => m.Key).ToArray());
+        }
+
+        [TestMethod]
         public void Titles_ExistInTheResource()
         {
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddLocalization(o => o.ResourcesPath = "Resources");
             OnboardingExt.RegisterTenantSettingsModules(services, hierarchy: true);
+            OnboardingExt.RegisterMyTenantsSettings(services);
+            services.EnableSettingsModule("account.mytenants");
             var provider = services.BuildServiceProvider();
             var factory = provider.GetRequiredService<IStringLocalizerFactory>();
 

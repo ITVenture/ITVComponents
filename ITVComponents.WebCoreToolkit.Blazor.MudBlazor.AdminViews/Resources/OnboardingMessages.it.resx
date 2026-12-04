@@ -148,4 +148,10 @@
   <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Senza un valore proprio vale {0}.</value></data>
   <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Senza un valore proprio vale {0}.</value></data>
   <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>Non è stato possibile caricare lingua e fuso orario.</value></data>
+  <data name="Onb_ParentPlacement" xml:space="preserve"><value>Posizione nell'albero dei tenant</value></data>
+  <data name="Onb_Parent_TopLevel" xml:space="preserve"><value>Tenant di primo livello</value></data>
+  <data name="Onb_Parent_UnderOwn" xml:space="preserve"><value>Sotto uno dei miei tenant</value></data>
+  <data name="Onb_Parent_TopLevelHint" xml:space="preserve"><value>Il tenant è autonomo, senza tenant principale.</value></data>
+  <data name="Onb_Parent_TopLevelDefault" xml:space="preserve"><value>Secondo le impostazioni di sistema, viene creato sotto «{0}».</value></data>
+  <data name="Onb_Parent_NoneAvailable" xml:space="preserve"><value>Non è membro di alcun tenant sotto il quale crearne uno nuovo.</value></data>
 </root>
