@@ -1,0 +1,48 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IOnboardingAdminHandler Handler
+@inject AuthenticationStateProvider AuthState
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Reiter "Benutzer & Einladungen" (tenant.users). Die Mitarbeitenden haengen am Rechnungsprofil; ohne Profil
+   zeigt EmployeesTab selbst den Hinweis, es zuerst anzulegen. *@
+
+<SecureView RequiredPermissions="Onboarding.Admin.Employees.View,Onboarding.Admin.Employees.Write">
+    <Permitted>
+        @if (loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (tenant is null)
+        {
+            <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoTenant"]</MudAlert>
+        }
+        else
+        {
+            <EmployeesTab BillingProfileId="@billingProfileId" TenantId="@tenant.TenantId" />
+        }
+    </Permitted>
+    <NotPermitted>
+        <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoPermission"]</MudAlert>
+    </NotPermitted>
+</SecureView>
+
+@code {
+    private TenantPickerItem? tenant;
+    private int billingProfileId;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (var user, tenant) = await OnboardingAdminScope.ResolveAsync(Handler, AuthState);
+        if (tenant is not null)
+        {
+            // Die Liste braucht das Recht auf das Profil; wer nur die Mitarbeitenden verwalten darf, bekommt sie
+            // leer - dann bleibt es bei 0, und EmployeesTab meldet "kein Profil".
+            var profiles = await Handler.ListBillingProfilesAsync(user);
+            billingProfileId = profiles.FirstOrDefault()?.BillingProfileId ?? 0;
+        }
+
+        loading = false;
+    }
+}

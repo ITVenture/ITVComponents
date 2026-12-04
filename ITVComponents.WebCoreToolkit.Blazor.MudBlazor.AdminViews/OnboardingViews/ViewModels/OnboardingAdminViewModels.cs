@@ -31,6 +31,20 @@ internal static class RoleMappingLabels
 }
 
 /// <summary>
+/// Sprache und Zeitzone des Mandanten, wie sie am Tenant gespeichert sind. Leer = geerbt (vom uebergeordneten
+/// Mandanten, sonst die Vorgabe des Hosts).
+/// </summary>
+public class TenantLocaleViewModel
+{
+    /// <summary>Die Sprache, wie gewaehlt (<c>de-CH</c> oder nur <c>de</c>); leer = geerbt.</summary>
+    [MaxLength(16)]
+    public string? Culture { get; set; }
+
+    /// <summary>Die Zeitzone (<see cref="TimeZoneInfo.Id"/>); leer = geerbt.</summary>
+    public string? TimeZone { get; set; }
+}
+
+/// <summary>
 /// Admin-side view model over a tenant's <c>BillingProfile</c>. Used by the BillingProfiles admin editor
 /// (list + edit). The list projection populates the summary fields plus <see cref="EmployeeCount"/> and
 /// <see cref="TenantName"/>; the detail projection (used by the edit dialog) additionally fills the
@@ -69,19 +83,6 @@ public class BillingProfileAdminViewModel
     public AddressInput DefaultAddress { get; set; } = new();
 
     public AddressInput InvoiceAddress { get; set; } = new();
-
-    /// <summary>
-    /// Die Sprache des Mandanten (<c>de-CH</c>, wie gewaehlt). Steht am Tenant, nicht am Profil; leer = geerbt.
-    /// Nur in der Detail-Projektion gefuellt.
-    /// </summary>
-    [MaxLength(16)]
-    public string? Culture { get; set; }
-
-    /// <summary>
-    /// Die Zeitzone des Mandanten (<see cref="TimeZoneInfo.Id"/>). Steht am Tenant, nicht am Profil; leer = geerbt.
-    /// Nur in der Detail-Projektion gefuellt.
-    /// </summary>
-    public string? TimeZone { get; set; }
 
     /// <summary>Number of employee rows on the profile (list display only).</summary>
     public int EmployeeCount { get; set; }

@@ -1,0 +1,13 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Reiter "Rollendefinitionen" (tenant.rolemappings). *@
+
+<SecureView RequiredPermissions="Onboarding.Admin.RoleMappings.View,Onboarding.Admin.RoleMappings.Write,Onboarding.Admin.RoleMappings.DirectRole,Onboarding.Admin.RoleMappings.PermissionSet,Onboarding.Admin.RoleMappings.Delegation,Onboarding.Admin.RoleMappings.DelegationAssign">
+    <Permitted>
+        <RoleMappingsTab />
+    </Permitted>
+    <NotPermitted>
+        <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoPermission"]</MudAlert>
+    </NotPermitted>
+</SecureView>

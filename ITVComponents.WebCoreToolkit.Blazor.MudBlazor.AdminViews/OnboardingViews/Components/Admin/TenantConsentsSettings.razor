@@ -1,0 +1,13 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Reiter "Zustimmungen" (tenant.consents), nur Einsicht. *@
+
+<SecureView RequiredPermissions="Onboarding.Admin.Consents.View">
+    <Permitted>
+        <ConsentsTab />
+    </Permitted>
+    <NotPermitted>
+        <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoPermission"]</MudAlert>
+    </NotPermitted>
+</SecureView>

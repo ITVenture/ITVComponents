@@ -184,4 +184,8 @@
   <data name="Onb_MyConsents_ReadDocument" xml:space="preserve"><value>Dokument lesen</value></data>
   <data name="Onb_MyConsents_Saved" xml:space="preserve"><value>Ihre Angabe wurde festgehalten.</value></data>
   <data name="Onb_MyConsents_SaveFailed" xml:space="preserve"><value>Ihre Angabe konnte NICHT festgehalten werden. Bitte versuchen Sie es erneut.</value></data>
+  <data name="OnbAdm_Tab_Locale" xml:space="preserve"><value>Sprache &amp; Zeitzone</value></data>
+  <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Ohne eigenen Wert gilt {0}.</value></data>
+  <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Ohne eigenen Wert gilt {0}.</value></data>
+  <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>Sprache und Zeitzone konnten nicht geladen werden.</value></data>
 </root>

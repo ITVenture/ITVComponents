@@ -7,7 +7,9 @@ using ITVComponents.WebCoreToolkit.EntityFramework.Onboarding.Shared.Helpers;
 using ITVComponents.WebCoreToolkit.Security;
 using ITVComponents.WebCoreToolkit.EntityFramework.Onboarding.Tree;
 using ITVComponents.WebCoreToolkit.Extensions;
+using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Extensibility;
+using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Handlers;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Handlers.Impl;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +63,7 @@ public static class DependencyInjectionExtensions
         if (partTypeLoadBehavior.ShouldLoadType(typeof(FlatOnboardingAdminHandler<>)))
         {
             services.AddScoped<IOnboardingAdminHandler, FlatOnboardingAdminHandler<TContext>>();
+            RegisterTenantSettingsModules(services, hierarchy: false);
         }
 
         return services;
@@ -101,9 +104,77 @@ public static class DependencyInjectionExtensions
         if (partTypeLoadBehavior.ShouldLoadType(typeof(HierarchyOnboardingAdminHandler<>)))
         {
             services.AddScoped<IOnboardingAdminHandler, HierarchyOnboardingAdminHandler<TContext>>();
+            RegisterTenantSettingsModules(services, hierarchy: true);
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// Die Reiter der Mandanten-Administration in den Mandanten-Einstellungen (Leitfaden §131). Nur zusammen mit dem
+    /// Admin-Handler, den sie alle brauchen. Die Unter-Mandanten gibt es nur im Baum.
+    /// </summary>
+    internal static void RegisterTenantSettingsModules(IServiceCollection services, bool hierarchy)
+    {
+        var billingProfile = string.Join(",", OnboardingAdminPermissions.BillingProfileRead);
+        services.RegisterSettingsModule<TenantAddressSettings>(m =>
+        {
+            m.Key = "tenant.address";
+            m.TitleResource = typeof(OnboardingMessages);
+            m.TitleKey = "OnbAdm_Tab_Address";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.ReceiptLong;
+            m.Order = 100;
+            m.RequiredPermissions = billingProfile;
+        });
+        services.RegisterSettingsModule<TenantLocaleSettings>(m =>
+        {
+            m.Key = "tenant.locale";
+            m.TitleResource = typeof(OnboardingMessages);
+            m.TitleKey = "OnbAdm_Tab_Locale";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.Language;
+            m.Order = 110;
+            m.RequiredPermissions = billingProfile;
+        });
+        services.RegisterSettingsModule<TenantUsersSettings>(m =>
+        {
+            m.Key = "tenant.users";
+            m.TitleResource = typeof(OnboardingMessages);
+            m.TitleKey = "OnbAdm_Tab_Users";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.People;
+            m.Order = 200;
+            m.RequiredPermissions = string.Join(",", OnboardingAdminPermissions.EmployeesRead);
+        });
+        services.RegisterSettingsModule<TenantRoleMappingsSettings>(m =>
+        {
+            m.Key = "tenant.rolemappings";
+            m.TitleResource = typeof(OnboardingMessages);
+            m.TitleKey = "OnbAdm_Tab_RoleMappings";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.AdminPanelSettings;
+            m.Order = 210;
+            m.RequiredPermissions = string.Join(",", OnboardingAdminPermissions.RoleMappingsRead);
+        });
+        if (hierarchy)
+        {
+            services.RegisterSettingsModule<TenantSubTenantsSettings>(m =>
+            {
+                m.Key = "tenant.subtenants";
+                m.TitleResource = typeof(OnboardingMessages);
+                m.TitleKey = "OnbAdm_Tab_SubTenants";
+                m.Icon = global::MudBlazor.Icons.Material.Filled.AccountTree;
+                m.Order = 220;
+                m.RequiredPermissions = string.Join(",", OnboardingAdminPermissions.SubTenantsRead);
+            });
+        }
+
+        services.RegisterSettingsModule<TenantConsentsSettings>(m =>
+        {
+            m.Key = "tenant.consents";
+            m.TitleResource = typeof(OnboardingMessages);
+            m.TitleKey = "OnbAdm_Tab_Consents";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.FactCheck;
+            m.Order = 300;
+            m.RequiredPermissions = OnboardingAdminPermissions.ConsentsView;
+        });
     }
 
     /// <summary>

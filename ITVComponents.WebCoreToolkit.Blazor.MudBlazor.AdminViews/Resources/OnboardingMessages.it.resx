@@ -144,4 +144,8 @@
   <data name="Onb_MyConsents_ReadDocument" xml:space="preserve"><value>Leggi il documento</value></data>
   <data name="Onb_MyConsents_Saved" xml:space="preserve"><value>La tua scelta è stata registrata.</value></data>
   <data name="Onb_MyConsents_SaveFailed" xml:space="preserve"><value>Non è stato possibile registrare la tua scelta. Riprova.</value></data>
+  <data name="OnbAdm_Tab_Locale" xml:space="preserve"><value>Lingua e fuso orario</value></data>
+  <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Senza un valore proprio vale {0}.</value></data>
+  <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Senza un valore proprio vale {0}.</value></data>
+  <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>Non è stato possibile caricare lingua e fuso orario.</value></data>
 </root>

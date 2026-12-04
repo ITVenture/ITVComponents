@@ -1,0 +1,38 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IOnboardingAdminHandler Handler
+@inject AuthenticationStateProvider AuthState
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Reiter "Sub-Mandanten-Einladungen" (tenant.subtenants), nur im Baum angemeldet. *@
+
+<SecureView RequiredPermissions="Onboarding.Admin.SubTenants.View,Onboarding.Admin.SubTenants.Write">
+    <Permitted>
+        @if (loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (tenant is null)
+        {
+            <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoTenant"]</MudAlert>
+        }
+        else
+        {
+            <SubTenantInvitationsTab TenantId="@tenant.TenantId" />
+        }
+    </Permitted>
+    <NotPermitted>
+        <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoPermission"]</MudAlert>
+    </NotPermitted>
+</SecureView>
+
+@code {
+    private TenantPickerItem? tenant;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (_, tenant) = await OnboardingAdminScope.ResolveAsync(Handler, AuthState);
+        loading = false;
+    }
+}

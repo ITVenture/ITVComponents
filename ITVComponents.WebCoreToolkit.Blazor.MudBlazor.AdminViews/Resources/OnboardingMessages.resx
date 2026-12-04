@@ -229,4 +229,8 @@
   <data name="Onb_MyConsents_ReadDocument" xml:space="preserve"><value>Read the document</value></data>
   <data name="Onb_MyConsents_Saved" xml:space="preserve"><value>Your choice has been recorded.</value></data>
   <data name="Onb_MyConsents_SaveFailed" xml:space="preserve"><value>Your choice could NOT be recorded. Please try again.</value></data>
+  <data name="OnbAdm_Tab_Locale" xml:space="preserve"><value>Language &amp; time zone</value></data>
+  <data name="OnbAdm_Locale_EffectiveCulture" xml:space="preserve"><value>Without an own value, {0} applies.</value></data>
+  <data name="OnbAdm_Locale_EffectiveTimeZone" xml:space="preserve"><value>Without an own value, {0} applies.</value></data>
+  <data name="OnbAdm_Locale_LoadFailed" xml:space="preserve"><value>Language and time zone could not be loaded.</value></data>
 </root>

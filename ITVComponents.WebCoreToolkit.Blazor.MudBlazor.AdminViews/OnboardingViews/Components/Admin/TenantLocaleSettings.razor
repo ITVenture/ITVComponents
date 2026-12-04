@@ -1,0 +1,126 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Logging
+@using ITVComponents.WebCoreToolkit.Localization
+@using ITVComponents.WebCoreToolkit.Security
+@inject IOnboardingAdminHandler Handler
+@inject AuthenticationStateProvider AuthState
+@inject ITenantLocaleResolver Locales
+@inject IServiceProvider Services
+@inject ISnackbar Snackbar
+@inject ILogger<TenantLocaleSettings> Logger
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Reiter "Sprache & Zeitzone" (tenant.locale): die Werte, wie sie am Mandanten stehen (leer = geerbt), und darunter,
+   was ohne eigenen Wert gilt. Gleiche Rechte wie das Rechnungsprofil, mit dem die Werte bisher gespeichert wurden. *@
+
+<SecureView RequiredPermissions="Onboarding.Admin.BillingProfile.View,Onboarding.Admin.BillingProfile.Write">
+    <Permitted>
+        @if (loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (tenant is null)
+        {
+            <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoTenant"]</MudAlert>
+        }
+        else if (model is null)
+        {
+            <MudAlert Severity="Severity.Error">@L["OnbAdm_Locale_LoadFailed"]</MudAlert>
+        }
+        else
+        {
+            <TenantLocaleFields @bind-Culture="model.Culture" @bind-TimeZone="model.TimeZone" />
+
+            @if (string.IsNullOrEmpty(model.Culture) && effectiveCulture is not null)
+            {
+                <MudText Typo="Typo.caption" Class="d-block">@L["OnbAdm_Locale_EffectiveCulture", effectiveCulture]</MudText>
+            }
+            @if (string.IsNullOrEmpty(model.TimeZone) && effectiveTimeZone is not null)
+            {
+                <MudText Typo="Typo.caption" Class="d-block">@L["OnbAdm_Locale_EffectiveTimeZone", effectiveTimeZone]</MudText>
+            }
+
+            <SecureView RequiredPermissions="Onboarding.Admin.BillingProfile.Write">
+                <Permitted>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" Disabled="@busy" OnClick="Save">@L["OnbAdm_Save"]</MudButton>
+                </Permitted>
+            </SecureView>
+        }
+    </Permitted>
+    <NotPermitted>
+        <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoPermission"]</MudAlert>
+    </NotPermitted>
+</SecureView>
+
+@code {
+    private System.Security.Claims.ClaimsPrincipal? currentUser;
+    private TenantPickerItem? tenant;
+    private TenantLocaleViewModel? model;
+    private string? effectiveCulture;
+    private string? effectiveTimeZone;
+    private bool loading = true;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (currentUser, tenant) = await OnboardingAdminScope.ResolveAsync(Handler, AuthState);
+        if (tenant is not null)
+        {
+            model = await Handler.GetTenantLocaleAsync(currentUser);
+            ResolveEffective();
+        }
+
+        loading = false;
+    }
+
+    /// <summary>
+    /// Was gilt, wenn der Mandant selbst nichts setzt: uebergeordneter Mandant, sonst Vorgabe des Hosts. Nur ein
+    /// Hinweis - schlaegt das Aufloesen fehl, fehlt er, und das Speichern bleibt moeglich.
+    /// </summary>
+    private void ResolveEffective()
+    {
+        var scope = Services.GetService<IPermissionScope>()?.PermissionPrefix;
+        if (string.IsNullOrEmpty(scope))
+        {
+            Logger.LogDebug("Tenant locale: no permission scope, the inherited language and time zone are not shown.");
+            return;
+        }
+
+        try
+        {
+            effectiveCulture = Locales.GetUICulture(scope).NativeName;
+            effectiveTimeZone = Locales.GetTimeZone(scope).DisplayName;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Tenant locale: the language or time zone in effect for {Scope} could not be resolved; the hint is not shown.", scope);
+        }
+    }
+
+    private async Task Save()
+    {
+        if (model is null || currentUser is null)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            if (await Handler.SaveTenantLocaleAsync(currentUser, model))
+            {
+                Snackbar.Add(L["OnbAdm_Saved"], Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(L["OnbAdm_SaveFailed"], Severity.Error);
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

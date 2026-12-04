@@ -66,23 +66,33 @@ public interface IOnboardingAdminHandler
     Task<BillingProfileAdminViewModel[]> ListBillingProfilesAsync(ClaimsPrincipal admin, CancellationToken ct = default);
 
     /// <summary>
-    /// Loads a single billing profile (including addresses and the tenant's stored language and time zone) for
-    /// editing; null if not in scope.
+    /// Loads a single billing profile (including addresses) for editing; null if not in scope.
     /// </summary>
     Task<BillingProfileAdminViewModel?> GetBillingProfileAsync(ClaimsPrincipal admin, int billingProfileId, CancellationToken ct = default);
 
-    /// <summary>
-    /// The empty profile for a tenant that has none yet - carrying the tenant's stored language and time zone,
-    /// so that saving the first profile does not wipe them. Null when not authorized.
-    /// </summary>
+    /// <summary>The empty profile for a tenant that has none yet. Null when not authorized.</summary>
     Task<BillingProfileAdminViewModel?> NewBillingProfileAsync(ClaimsPrincipal admin, CancellationToken ct = default);
 
     /// <summary>
-    /// Creates (BillingProfileId == 0) or updates a billing profile in the current scope tenant, and stores
-    /// <see cref="BillingProfileAdminViewModel.Culture"/> / <see cref="BillingProfileAdminViewModel.TimeZone"/>
-    /// on the tenant (empty = inherited). Returns the profile id, or null when not authorized / out of scope.
+    /// Creates (BillingProfileId == 0) or updates a billing profile in the current scope tenant. Language and time
+    /// zone are not part of it (see <see cref="SaveTenantLocaleAsync"/>). Returns the profile id, or null when not
+    /// authorized / out of scope.
     /// </summary>
     Task<int?> SaveBillingProfileAsync(ClaimsPrincipal admin, BillingProfileAdminViewModel model, CancellationToken ct = default);
+
+    // -- Tenant locale ------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Language and time zone as stored on the current scope tenant (empty = inherited), not the resolved values.
+    /// Null when not authorized (billing-profile read) or the tenant is missing.
+    /// </summary>
+    Task<TenantLocaleViewModel?> GetTenantLocaleAsync(ClaimsPrincipal admin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores language and time zone on the current scope tenant (empty = inherited; an unreadable value is stored
+    /// as empty and logged). Needs billing-profile write. False when not authorized or the tenant is missing.
+    /// </summary>
+    Task<bool> SaveTenantLocaleAsync(ClaimsPrincipal admin, TenantLocaleViewModel model, CancellationToken ct = default);
 
     // -- Employees ----------------------------------------------------------------------------------
 

@@ -140,7 +140,6 @@ public class FlatOnboardingAdminHandler<TContext> : IOnboardingAdminHandler
             InvoiceAddress = OnboardingAdminHelper.ToInput(p.InvoiceAddress)
         };
 
-        await FillTenantLocaleAsync(db, current, model, ct);
         return model;
     }
 
@@ -154,7 +153,6 @@ public class FlatOnboardingAdminHandler<TContext> : IOnboardingAdminHandler
         }
 
         var model = new BillingProfileAdminViewModel { TenantId = current };
-        await FillTenantLocaleAsync(db, current, model, ct);
         return model;
     }
 
@@ -162,20 +160,47 @@ public class FlatOnboardingAdminHandler<TContext> : IOnboardingAdminHandler
     /// Sprache und Zeitzone stehen am Mandanten, nicht am Profil - so, wie sie gespeichert sind (leer = geerbt),
     /// nicht der aufgeloeste Wert.
     /// </summary>
-    private async Task FillTenantLocaleAsync(TContext db, int tenantId, BillingProfileAdminViewModel model, CancellationToken ct)
+    public async Task<TenantLocaleViewModel?> GetTenantLocaleAsync(ClaimsPrincipal admin, CancellationToken ct = default)
     {
+        using var db = dbFactory.CreateDbContext();
+        var (ok, current) = Authorize(db, OnboardingAdminPermissions.BillingProfileRead);
+        if (!ok)
+        {
+            return null;
+        }
+
         var locale = await db.Tenants.AsNoTracking()
-            .Where(t => t.TenantId == tenantId)
-            .Select(t => new { t.Culture, t.TimeZone })
+            .Where(t => t.TenantId == current)
+            .Select(t => new TenantLocaleViewModel { Culture = t.Culture, TimeZone = t.TimeZone })
             .FirstOrDefaultAsync(ct);
         if (locale == null)
         {
-            logger.LogWarning("Billing profile: tenant {TenantId} was not found; language and time zone are shown empty.", tenantId);
-            return;
+            logger.LogWarning("Tenant locale: tenant {TenantId} was not found; language and time zone cannot be shown.", current);
         }
 
-        model.Culture = locale.Culture;
-        model.TimeZone = locale.TimeZone;
+        return locale;
+    }
+
+    public async Task<bool> SaveTenantLocaleAsync(ClaimsPrincipal admin, TenantLocaleViewModel model, CancellationToken ct = default)
+    {
+        using var db = dbFactory.CreateDbContext();
+        var (ok, current) = Authorize(db, OnboardingAdminPermissions.BillingProfileWrite);
+        if (!ok)
+        {
+            return false;
+        }
+
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.TenantId == current, ct);
+        if (tenant == null)
+        {
+            logger.LogError("Tenant locale: tenant {TenantId} was not found; its language and time zone were not saved.", current);
+            return false;
+        }
+
+        tenant.Culture = TenantLocaleInput.Culture(model.Culture, logger);
+        tenant.TimeZone = TenantLocaleInput.TimeZone(model.TimeZone, logger);
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task<int?> SaveBillingProfileAsync(ClaimsPrincipal admin, BillingProfileAdminViewModel model, CancellationToken ct = default)
@@ -219,18 +244,6 @@ public class FlatOnboardingAdminHandler<TContext> : IOnboardingAdminHandler
         profile.DefaultAddress = Apply(profile.DefaultAddress, model.DefaultAddress, fallback);
         profile.InvoiceAddress = model.UseInvoiceAddr ? Apply(profile.InvoiceAddress, model.InvoiceAddress, fallback) : null;
 
-        // Sprache und Zeitzone gehoeren dem Mandanten; sie werden mit dem Profil gespeichert, weil sie dort
-        // erfasst werden - wie beim Onboarding.
-        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.TenantId == current, ct);
-        if (tenant != null)
-        {
-            tenant.Culture = TenantLocaleInput.Culture(model.Culture, logger);
-            tenant.TimeZone = TenantLocaleInput.TimeZone(model.TimeZone, logger);
-        }
-        else
-        {
-            logger.LogError("Billing profile: tenant {TenantId} was not found; its language and time zone were not saved.", current);
-        }
 
         await db.SaveChangesAsync(ct);
         return profile.BillingProfileId;

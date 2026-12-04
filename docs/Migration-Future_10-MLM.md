@@ -10922,3 +10922,57 @@ Log, weil das ein Tippfehler in der Hülle ist.
 - `TenantSettingsViewTest`: nicht aktiv, Rechte, abgeschaltet, Deep-Link, unbekannter Key, Reiterwechsel ändert die
   Adresse, kaputter Reiter, Titel aus der Resource.
 - `SettingsModuleRedirectTest`: alle drei Bedingungen einzeln, Abfrage-Parameter, Tippfehler im Key.
+
+## 131. Mandanten-Administration als Reiter der Mandanten-Einstellungen; Sprache & Zeitzone getrennt — **BREAKING für eigene `IOnboardingAdminHandler`, kein Schema-Change**
+
+`docs/ISSUE-TenantSettings-Module.md`, Schritt 2. Die Reiter von `/Onboarding/BillingProfile` sind eigene
+Komponenten und werden als Reiter der Mandanten-Einstellungen (§130) angemeldet, sobald der Onboarding-Admin-Handler
+registriert ist (`AddMudBlazorOnboardingViews` / `AddMudBlazorHierarchyOnboardingViews`).
+
+### 131.1 Die Reiter
+
+| Key | Komponente | Rechte (IRGENDEINES) | Order |
+|---|---|---|---|
+| `tenant.address` | `TenantAddressSettings` | `Onboarding.Admin.BillingProfile.View/Write` | 100 |
+| `tenant.locale` | `TenantLocaleSettings` (**neu**) | dieselben wie das Rechnungsprofil | 110 |
+| `tenant.users` | `TenantUsersSettings` | `Onboarding.Admin.Employees.View/Write` | 200 |
+| `tenant.rolemappings` | `TenantRoleMappingsSettings` | alle Lese-Rechte der Rollendefinitionen | 210 |
+| `tenant.subtenants` | `TenantSubTenantsSettings` (nur Baum) | `Onboarding.Admin.SubTenants.View/Write` | 220 |
+| `tenant.consents` | `TenantConsentsSettings` | `Onboarding.Admin.Consents.View` | 300 |
+
+Jeder Reiter löst Benutzer und Mandanten selbst auf und prüft seine Rechte selbst (`SecureView`). Er funktioniert also
+in `/TenantSettings` genauso wie auf der bisherigen Seite. Abschalten geht wie in §130.2, z.B. `"tenant.consents"` oder
+`"tenant.*"`.
+
+### 131.2 `/Onboarding/BillingProfile`
+
+Die Seite bleibt bestehen und hüllt ihre Reiter in `SettingsModuleRedirect Key="tenant.address"`. Ist
+`/TenantSettings` aktiv und der Adress-Reiter für den Benutzer sichtbar, leitet sie dorthin um. Sonst zeigt sie die
+Reiter wie bisher, jetzt mit dem zusätzlichen Reiter „Sprache & Zeitzone“. Die Zeile „Mandant: …“ über den Reitern
+entfällt.
+
+### 131.3 Sprache & Zeitzone getrennt vom Rechnungsprofil
+
+Bisher wurden Sprache und Zeitzone des Mandanten mit dem Rechnungsprofil gespeichert. Jetzt hat jede Seite ihren
+eigenen Reiter und ihr eigenes Speichern:
+- `BillingProfileAdminViewModel` verliert `Culture` und `TimeZone`. `Get/New/SaveBillingProfileAsync` lesen und
+  schreiben die Werte nicht mehr. Ein gespeichertes Profil lässt die Sprache des Mandanten also in Ruhe.
+- **Neu an `IOnboardingAdminHandler`:** `GetTenantLocaleAsync(admin)` und `SaveTenantLocaleAsync(admin,
+  TenantLocaleViewModel)`, mit denselben Rechten wie das Rechnungsprofil (Lesen bzw. Schreiben). Leer heisst geerbt.
+  Ein unlesbarer Wert wird leer gespeichert und protokolliert, wie bisher (`TenantLocaleInput`).
+- Der Reiter zeigt unter einem leeren Feld, was ohne eigenen Wert gilt (übergeordneter Mandant, sonst Vorgabe des
+  Hosts, über `ITenantLocaleResolver`). Scheitert das Auflösen, fehlt nur der Hinweis, und eine Warnung steht im Log.
+- Das Onboarding (Anlegen eines Mandanten) ist davon nicht betroffen: Es nimmt Sprache und Zeitzone weiterhin mit dem
+  Profil auf.
+
+**Breaking:** Wer `IOnboardingAdminHandler` selbst implementiert, muss die beiden Methoden ergänzen. Wer
+`BillingProfileAdminViewModel.Culture/TimeZone` benutzt hat, nimmt jetzt `GetTenantLocaleAsync`.
+
+**Neue Texte** (`OnboardingMessages`, en/de/fr/it): `OnbAdm_Tab_Locale`, `OnbAdm_Locale_EffectiveCulture`,
+`OnbAdm_Locale_EffectiveTimeZone`, `OnbAdm_Locale_LoadFailed`.
+
+### 131.4 Tests
+
+`OnboardingSettingsModulesTest`: Keys und Reihenfolge flach und im Baum, Komponenten und Rechte, alle Titel in der
+Resource vorhanden. Die Reiter selbst und die beiden Handler-Methoden haben keinen eigenen Test. Sie brauchen einen
+Onboarding-Kontext, und den hat das Testprojekt nicht.

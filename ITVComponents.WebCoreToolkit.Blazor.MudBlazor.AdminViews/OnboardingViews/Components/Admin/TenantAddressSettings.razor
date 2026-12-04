@@ -1,0 +1,236 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Components.Admin
+@using Microsoft.AspNetCore.Components.Authorization
+@using ITVComponents.WebCoreToolkit.Blazor.TenantSettings
+@inject IOnboardingAdminHandler Handler
+@inject ICustomCompanyInfoProvider CustomInfo
+@inject AuthenticationStateProvider AuthState
+@inject ISnackbar Snackbar
+@inject IStringLocalizer<OnboardingMessages> L
+
+@* Reiter "Rechnungsprofil" (tenant.address): Profil, Adressen und die Zusatzangaben der Module. Ein Mandant hat
+   hoechstens ein Profil; ein leeres Formular legt es beim ersten Speichern an. Sprache und Zeitzone stehen im
+   eigenen Reiter (TenantLocaleSettings). *@
+
+<SecureView RequiredPermissions="Onboarding.Admin.BillingProfile.View,Onboarding.Admin.BillingProfile.Write">
+    <Permitted>
+        @if (loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (tenant is null || model is null)
+        {
+            <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoTenant"]</MudAlert>
+        }
+        else
+        {
+            <MudForm @ref="form" Model="model">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="ProfileType" @bind-Value="model.ProfileType" Label="@L["OnbAdm_ProfileType"]">
+                            @foreach (var pt in System.Enum.GetValues<ProfileType>())
+                            {
+                                <MudSelectItem T="ProfileType" Value="@pt">@(pt == ProfileType.Company ? L["Onb_Company"] : L["Onb_Personal"])</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="model.Email" Label="@L["Onb_ContactEmail"]" Required="true" For="@(() => model.Email)" />
+                    </MudItem>
+
+                    @if (model.ProfileType == ProfileType.Company)
+                    {
+                        <MudItem xs="12" sm="8">
+                            <MudTextField @bind-Value="model.CompanyName" Label="@L["Onb_CompanyName"]" For="@(() => model.CompanyName)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="model.VatNumber" Label="@L["Onb_VatNumber"]" For="@(() => model.VatNumber)" />
+                        </MudItem>
+                    }
+                    else
+                    {
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="model.FirstName" Label="@L["Onb_FirstName"]" For="@(() => model.FirstName)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="model.LastName" Label="@L["Onb_LastName"]" For="@(() => model.LastName)" />
+                        </MudItem>
+                    }
+
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="model.PhoneNumber" Label="@L["Onb_Phone"]" For="@(() => model.PhoneNumber)" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudText Typo="Typo.subtitle1" Class="mt-3 mb-1">@L["Onb_DefaultAddress"]</MudText>
+                <AddressEditor Title="@L["Onb_DefaultAddress"]" Address="model.DefaultAddress" />
+
+                <MudCheckBox T="bool" @bind-Value="model.UseInvoiceAddr" Label="@L["Onb_UseInvoiceAddr"]" />
+                @if (model.UseInvoiceAddr)
+                {
+                    <AddressEditor Title="@L["Onb_InvoiceAddress"]" Address="model.InvoiceAddress" />
+                }
+
+                @* Die Zusatzangaben zum Nachtragen. Der Provider hat die Reiter bereits um die Module gekuerzt,
+                   deren eigene Berechtigung dem Benutzer fehlt - was hier steht, darf er auch bearbeiten. *@
+                @if (customTabs is { Count: > 0 } && customCtx is not null)
+                {
+                    <CustomCompanyInfoTabs @ref="customInfoTabs" Tabs="customTabs" Info="customCtx"
+                                           Values="model.CustomInfo" Narrow="IsNarrow" />
+                }
+
+                <SecureView RequiredPermissions="Onboarding.Admin.BillingProfile.Write">
+                    <Permitted>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-2" Disabled="@busy" OnClick="Save">@L["OnbAdm_Save"]</MudButton>
+                    </Permitted>
+                </SecureView>
+            </MudForm>
+        }
+    </Permitted>
+    <NotPermitted>
+        <MudAlert Severity="Severity.Warning">@L["OnbAdm_NoPermission"]</MudAlert>
+    </NotPermitted>
+</SecureView>
+
+@code {
+    /// <summary>Gesetzt von den Mandanten-Einstellungen; auf der eigenen Seite <c>null</c>.</summary>
+    [CascadingParameter] public TenantSettingsContext? SettingsContext { get; set; }
+
+    /// <summary>Schmales Geraet (xs), wenn der Reiter ausserhalb der Mandanten-Einstellungen steht.</summary>
+    [Parameter] public bool Narrow { get; set; }
+
+    private bool IsNarrow => SettingsContext?.IsNarrow ?? Narrow;
+
+    private System.Security.Claims.ClaimsPrincipal? currentUser;
+    private TenantPickerItem? tenant;
+    private BillingProfileAdminViewModel? model;
+    private MudForm? form;
+    private bool loading = true;
+    private bool busy;
+
+    private CustomCompanyInfoTabs? customInfoTabs;
+    private IReadOnlyList<CustomInfoTab>? customTabs;
+    private CustomInfoContext? customCtx;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (currentUser, tenant) = await OnboardingAdminScope.ResolveAsync(Handler, AuthState);
+        if (tenant is not null)
+        {
+            await LoadProfile();
+        }
+
+        loading = false;
+    }
+
+    // A tenant has at most one billing profile: take the first if present, otherwise start an empty model
+    // (an implicit create on first save). The list projection has no addresses, so re-load the full profile.
+    private async Task LoadProfile()
+    {
+        var profiles = await Handler.ListBillingProfilesAsync(currentUser!);
+        var first = profiles.FirstOrDefault();
+        model = first is not null
+            ? await Handler.GetBillingProfileAsync(currentUser!, first.BillingProfileId)
+            : await Handler.NewBillingProfileAsync(currentUser!);
+        model ??= new BillingProfileAdminViewModel();
+
+        await DescribeCustomAsync();
+    }
+
+    /// <summary>
+    /// Fragt die Zusatzangaben-Module, was hier nachzutragen ist - mit <c>loadExisting</c>, damit die Masken
+    /// den abgelegten Stand zeigen und nicht leer beginnen.
+    /// </summary>
+    /// <remarks>
+    /// Der Erfassungsfall ist hier <see cref="CustomInfoMode.Edit"/>: erst dadurch greift die eigene
+    /// Berechtigung eines Moduls, und erst dadurch darf es entscheiden, dass es sich nachtraeglich gar
+    /// nicht mehr aendern laesst.
+    /// </remarks>
+    private async Task DescribeCustomAsync()
+    {
+        if (tenant is null || model is null)
+        {
+            return;
+        }
+
+        customCtx = new CustomInfoContext
+        {
+            Mode = CustomInfoMode.Edit,
+            Origin = CustomInfoOrigin.SelfService,
+            ProfileType = model.ProfileType,
+            TenantId = tenant.TenantId,
+            User = currentUser
+        };
+        customTabs = await CustomInfo.DescribeAsync(customCtx, loadExisting: true);
+    }
+
+    /// <summary>Die erfassten Datensaetze ohne die leeren Eintraege.</summary>
+    private IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode> Buckets()
+        => model!.CustomInfo
+            .Where(e => e.Value is not null)
+            .ToDictionary(e => e.Key, e => e.Value!, StringComparer.Ordinal);
+
+    private async Task Save()
+    {
+        if (form is null || model is null || currentUser is null)
+        {
+            return;
+        }
+
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            Snackbar.Add(L["OnbAdm_FixInvalid"], Severity.Warning);
+            return;
+        }
+
+        // Die Zusatzangaben einsammeln, bevor irgendetwas geschrieben wird: fehlt in einem Reiter ein
+        // Pflichtfeld, springt die Maske ihn an und das Profil bleibt unangetastet.
+        if (customInfoTabs is not null && !await customInfoTabs.TryCollectAsync())
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            if (customCtx is not null)
+            {
+                customCtx.ProfileType = model.ProfileType;
+                CustomInfoCheckResult check = await CustomInfo.ValidateAsync(customCtx, Buckets());
+                if (!check.Valid)
+                {
+                    customInfoTabs?.ShowError(check.HandlerKey, check.Message);
+                    return;
+                }
+            }
+
+            var id = await Handler.SaveBillingProfileAsync(currentUser, model);
+            if (id is null)
+            {
+                Snackbar.Add(L["OnbAdm_SaveFailed"], Severity.Error);
+                return;
+            }
+
+            model.BillingProfileId = id.Value;
+
+            // Die Angaben der Module liegen in fremden Ablagen - mit dem Speichern des Profils gibt es
+            // keine gemeinsame Transaktion. Deshalb danach, und ein Fehlschlag hier macht das gespeicherte
+            // Profil nicht rueckgaengig; der Provider protokolliert, welches Modul es war.
+            if (customCtx is not null)
+            {
+                CustomInfoPersistResult result = await CustomInfo.PersistAsync(customCtx, Buckets());
+                if (!result.Complete)
+                {
+                    Snackbar.Add(L["OnbAdm_CustomPartlySaved"], Severity.Warning);
+                    return;
+                }
+            }
+
+            Snackbar.Add(L["OnbAdm_Saved"], Severity.Success);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
