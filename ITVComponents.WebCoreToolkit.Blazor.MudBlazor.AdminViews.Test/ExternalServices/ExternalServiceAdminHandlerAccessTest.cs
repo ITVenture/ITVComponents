@@ -37,6 +37,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.External
         private const string Foreign = "contoso";
         private const string View = "Services.Connections.View";
         private const string Write = "Services.Connections.Write";
+        private const string ManageCredentials = "Services.Connections.ManageCredentials";
 
         private static readonly ClaimsPrincipal Caller = new(new ClaimsIdentity());
         private static readonly ListQuery All = new() { PageSize = 100 };
@@ -401,6 +402,85 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.External
             {
                 OAuthServiceId = world.OwnServiceId, ParameterName = "organization"
             })).Success);
+        }
+
+        // --- Nur eigene Zugangsdaten (Services.Connections.ManageCredentials, Leitfaden §133) ---------
+
+        [TestMethod]
+        public async Task ACredentialManager_SeesTheServices_AndKeepsTheOwnCredentials()
+        {
+            var handler = world.Handler(Own, ManageCredentials);
+
+            CollectionAssert.AreEquivalent(new[] { "own", "global" },
+                (await handler.ListAsync(Caller, All)).Items.Select(n => n.UniqueConnectionName).ToArray());
+            Assert.IsNotNull(await handler.GetDetailsAsync(Caller, world.GlobalServiceId));
+            CollectionAssert.AreEqual(new[] { world.OwnTenantId },
+                (await handler.ListLoginsAsync(Caller, world.GlobalServiceId, All)).Items.Select(n => n.TenantId).ToArray());
+
+            var saved = await handler.SaveCredentialsAsync(Caller, new ExternalServiceCredentialInputViewModel
+            {
+                OAuthServiceId = world.GlobalServiceId, User = "client-1", Secret = "s3cret"
+            });
+            Assert.IsTrue(saved.Success, saved.Error);
+            Assert.IsFalse(await handler.RevokeLoginAsync(Caller, world.ForeignLoginId));
+            Assert.IsTrue(await handler.RevokeLoginAsync(Caller, world.OwnLoginId));
+            Assert.IsFalse(await handler.DeleteCredentialsAsync(Caller, world.ForeignLoginId));
+            Assert.IsTrue(await handler.DeleteCredentialsAsync(Caller, world.OwnLoginId));
+        }
+
+        [TestMethod]
+        public async Task ACredentialManager_ChangesNoDefinitionParameterOrPlatformRow()
+        {
+            var handler = world.Handler(Own, ManageCredentials);
+
+            Assert.IsNull(await handler.CreateAsync(Caller, Rename(0, "new")));
+            Assert.IsNull(await handler.UpdateAsync(Caller, Rename(world.OwnServiceId, "renamed")));
+            Assert.IsFalse(await handler.DeleteAsync(Caller, world.OwnServiceId));
+            Assert.AreEqual(0, (await handler.ListParametersAsync(Caller, world.OwnServiceId, All)).TotalCount,
+                "Token parameters belong to the definition.");
+            Assert.IsFalse((await handler.SaveParameterAsync(Caller, new ExternalOAuthServiceParameterViewModel
+            {
+                OAuthServiceId = world.OwnServiceId, ParameterName = "organization"
+            })).Success);
+            Assert.IsFalse((await handler.SaveCredentialsAsync(Caller, new ExternalServiceCredentialInputViewModel
+            {
+                OAuthServiceId = world.GlobalServiceId, Platform = true, User = "p", Secret = "p"
+            })).Success);
+
+            using var db = world.Inspect();
+            Assert.AreEqual(3, db.ExternalOAuthServices.Count());
+            Assert.IsFalse(db.ExternalOAuthServiceTenantLogins.Any(n => n.TenantId == null));
+        }
+
+        [TestMethod]
+        public async Task ReadingDoesNotPermitKeepingCredentials()
+        {
+            var handler = world.Handler(Own, View);
+
+            Assert.IsFalse((await handler.SaveCredentialsAsync(Caller, new ExternalServiceCredentialInputViewModel
+            {
+                OAuthServiceId = world.GlobalServiceId, User = "client-1", Secret = "s3cret"
+            })).Success);
+            Assert.IsFalse(await handler.RevokeLoginAsync(Caller, world.OwnLoginId));
+            Assert.IsFalse(await handler.DeleteCredentialsAsync(Caller, world.OwnLoginId));
+        }
+
+        [TestMethod]
+        public async Task AnAuthorizationCodeService_IsConnectedForTheTenantWithAToken_NotForEveryTenant()
+        {
+            using (var db = world.Inspect())
+            {
+                db.ExternalOAuthServices.Single(n => n.OAuthServiceId == world.GlobalServiceId).AuthenticationType =
+                    ExternalServiceAuthenticationType.OAuthAuthorizationFlow;
+                db.ExternalOAuthServiceTenantLogins.Single(n => n.ExternalOAuthServiceTenantLoginId == world.OwnLoginId).Revoked = true;
+                db.SaveChanges();
+            }
+
+            Assert.IsFalse((await world.Handler(Own, ManageCredentials).GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected,
+                "The foreign tenant's token does not connect the own tenant.");
+            Assert.IsTrue((await world.Handler(Foreign, ManageCredentials).GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected);
+            Assert.IsTrue((await world.Handler(Own, View, "Sysadmin").GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected,
+                "A sysadmin sees whether anybody is connected.");
         }
 
         private static ExternalOAuthServiceViewModel Rename(int id, string name) => new()

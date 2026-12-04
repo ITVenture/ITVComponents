@@ -11010,3 +11010,60 @@ Komponenten. Die bisherigen Seiten sind Hüllen darum (`SettingsModuleRedirect`,
 Reiter für die eigenen Zugänge, Rechte und Feature, Titel in der Resource. Dazu `SettingsModuleRegistryTest`: gleiche
 Komponente unter gleichem Key ist kein Fehler. `BillingViews` gibt seine Interna für das Testprojekt frei
 (`InternalsVisibleTo`).
+
+## 133. Freigaben, Client-Anwendungen, Geräte-Kopplung und Zugangsdaten externer Dienste als Reiter — **kein Schema-Change; neues Recht**
+
+`docs/ISSUE-TenantSettings-Module.md`, Schritt 4. Gleiches Muster wie §132: Der Inhalt ist eine eigene Komponente,
+die Seite eine Hülle mit `SettingsModuleRedirect`.
+
+| Key | Komponente | Seite | Angemeldet mit | Rechte / Features | Order |
+|---|---|---|---|---|---|
+| `sharing.shares` | `SharedAssetsSettings` | `/Account/Shares` (bisher) | Handler der Freigaben (`AddTSVCoreServices`) | keine (wie die Seite) | 600 |
+| `connectivity.clientapps` | `ClientAppsSettings` | `/Connectivity/ClientApps` (bisher) | Handler der Client-Anwendungen | `Apps.View`/`Apps.Write`; `ITVCustomerViews` oder `ITVAdminViews` | 700 |
+| `connectivity.devicepairing` | `DevicePairingSettings` | `/Connectivity/DevicePairing` (bisher) | wie oben | `Apps.Pairing.Confirm`; wie oben | 710 |
+| `connectivity.credentials` | `ExternalServiceCredentialsSettings` | `/Connectivity/Credentials` (**neu**) | Handler der externen Dienste | `Services.Connections.ManageCredentials` oder `.Write`; wie oben | 720 |
+
+- Die Reiter werden angemeldet, wo auch der Handler der Seite angemeldet wird. Ein Host, der den Handler über
+  `AssemblyPartTypeLoadBehaviorOptions` ausschliesst, bekommt also auch den Reiter nicht.
+- Die Freigaben hatten nie eine SecureView. Der Reiter erscheint darum für jeden angemeldeten Benutzer, sobald
+  `/TenantSettings` aktiv ist. Was die Liste zeigt, entscheidet wie bisher der Freigabe-Adapter (`ListSharedAssets`).
+  Wer den Reiter dort nicht will: `"DisabledModules": [ "sharing.shares" ]`.
+- Detail-Reiter, die Pakete über `AddClientAppDetailTab` einhängen, erscheinen im Reiter genauso wie auf der Seite.
+- Beispiel MiniStore (die Kasse verwaltet Geräte selbst):
+  `"DisabledModules": [ "connectivity.clientapps", "connectivity.devicepairing", "payments.terminals" ]`.
+
+### 133.1 Externe Dienste: Portal-Pflege und eigene Zugangsdaten getrennt
+
+`/Connectivity/Services` bleibt die Portal-Administration (Feature `ITVAdminViews`, unverändert): Definitionen,
+Token-Parameter, Testanfragen, Plattform-Zugänge. Neu ist der Kunden-Reiter `connectivity.credentials` mit eigener Seite
+`/Connectivity/Credentials`. Er zeigt die Dienste, die der Mandant sieht (eigene und globale), und je Dienst nur:
+
+- bei Authorization-Code den Verbindungsstand und „Connect" (OAuth-Anmeldung, Rücksprung wie bisher über den Callback),
+- die Zugangsdaten-Zeile des eigenen Mandanten: hinterlegen, Token widerrufen, löschen.
+
+Keine Definitionsfelder, keine Token-Parameter, kein Knopf für Plattform-Zugänge.
+
+**Neues Recht `Services.Connections.ManageCredentials`** (Konstanten in `ExternalServicePermissions`). Im Blazor-Handler
+`ExternalServiceAdminHandler`:
+
+| Methode | bisher | jetzt |
+|---|---|---|
+| `ListAsync`, `GetDetailsAsync`, `ListLoginsAsync` | View oder Write | View, Write **oder ManageCredentials** |
+| `SaveCredentialsAsync`, `RevokeLoginAsync`, `DeleteCredentialsAsync` | Write | Write **oder ManageCredentials** |
+| Definitionen, Token-Parameter, `PerformTestAsync` | unverändert (Write bzw. View/Write) | unverändert |
+
+Die Mandantengrenze bleibt `AccessibleServices` bzw. die Zeilen-Prüfung im Handler: ManageCredentials schreibt nur die
+Zeile des eigenen Mandanten, die Plattform-Zeile weiterhin nur ein Sysadmin. Das Recht muss den Rollen der
+Mandanten-Admins zugewiesen werden. Wer bisher `Services.Connections.Write` hat, sieht den Reiter ohne Weiteres. Die
+Telerik-Ansicht (MVC) kennt das neue Recht nicht.
+
+**Korrektur Verbindungsstand:** `GetDetailsAsync` meldete einen Authorization-Code-Dienst als verbunden, sobald
+irgendein Mandant ein Token hatte (der Kontext läuft mit `ShowAllTenants`). Jetzt zählt für Nicht-Sysadmins nur die Zeile
+des eigenen Mandanten. Ein Sysadmin sieht wie bisher, ob irgendjemand verbunden ist. Das betrifft auch die Portal-Ansicht.
+
+Den Aufbau der Anmelde-Adresse teilen sich `ServiceDetailsPanel` und der neue Reiter (`AuthorizeFlowLink`).
+
+**Tests:** `ConnectivitySettingsModulesTest`: Keys, Reihenfolge, Komponenten, Rechte und Features, Titel in der
+Resource. `ExternalServiceAdminHandlerAccessTest`: ManageCredentials sieht die Dienste und pflegt die eigene Zeile,
+ändert keine Definition, keinen Parameter und keine Plattform-Zeile. Lesen allein erlaubt keine Zugangsdaten.
+Verbindungsstand je Mandant.

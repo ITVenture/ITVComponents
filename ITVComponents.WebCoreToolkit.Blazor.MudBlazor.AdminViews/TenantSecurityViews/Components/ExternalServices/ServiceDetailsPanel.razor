@@ -1,5 +1,4 @@
 ﻿@using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.AspNetCore.WebUtilities
 @using ITVComponents.WebCoreToolkit.Models.ExternalServiceConnect
 @using ITVComponents.WebCoreToolkit.ExternalServiceConnect
 
@@ -108,21 +107,12 @@ else
     private void StartAuthorizeFlow()
     {
         if (details is null) return;
-        if (string.IsNullOrEmpty(details.AuthorizationEndpoint))
+        var authorizeUrl = AuthorizeFlowLink.Build(details, Navigation.BaseUri);
+        if (authorizeUrl is null)
         {
             Snackbar.Add("No authorization endpoint configured", Severity.Error);
             return;
         }
-        var redirectAbsolute = new Uri(new Uri(Navigation.BaseUri), details.RedirectUri.TrimStart('/')).ToString();
-        var queryParams = new Dictionary<string, string?>
-        {
-            ["client_id"] = details.ClientId ?? string.Empty,
-            ["redirect_uri"] = redirectAbsolute,
-            ["response_type"] = "code",
-            ["scope"] = details.Scope ?? string.Empty,
-            ["state"] = $"svc_{details.OAuthServiceId}"
-        };
-        var authorizeUrl = QueryHelpers.AddQueryString(details.AuthorizationEndpoint, queryParams);
         Navigation.NavigateTo(authorizeUrl, forceLoad: true);
     }
 }

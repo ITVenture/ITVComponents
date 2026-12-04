@@ -138,7 +138,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<PagedResult<ExternalOAuthServiceViewModel>> ListAsync(ClaimsPrincipal user, ListQuery query)
     {
-        if (!HasPermission("Services.Connections.View", "Services.Connections.Write"))
+        if (!HasPermission(ExternalServicePermissions.Read))
             return new PagedResult<ExternalOAuthServiceViewModel>();
 
         using var db = CreateDb();
@@ -186,7 +186,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<ExternalOAuthServiceViewModel?> CreateAsync(ClaimsPrincipal user, ExternalOAuthServiceViewModel input)
     {
-        if (!HasPermission("Services.Connections.Write")) return null;
+        if (!HasPermission(ExternalServicePermissions.Write)) return null;
         using var db = CreateDb();
         var sysAdmin = IsSysAdmin();
         if (!sysAdmin)
@@ -229,7 +229,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<ExternalOAuthServiceViewModel?> UpdateAsync(ClaimsPrincipal user, ExternalOAuthServiceViewModel input)
     {
-        if (!HasPermission("Services.Connections.Write")) return null;
+        if (!HasPermission(ExternalServicePermissions.Write)) return null;
         using var db = CreateDb();
         var entity = await AccessibleServices(db, true).FirstOrDefaultAsync(n => n.OAuthServiceId == input.OAuthServiceId);
         if (entity == null)
@@ -265,7 +265,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<bool> DeleteAsync(ClaimsPrincipal user, int oauthServiceId)
     {
-        if (!HasPermission("Services.Connections.Write")) return false;
+        if (!HasPermission(ExternalServicePermissions.Write)) return false;
         using var db = CreateDb();
         var entity = await AccessibleServices(db, true).FirstOrDefaultAsync(n => n.OAuthServiceId == oauthServiceId);
         if (entity == null)
@@ -281,7 +281,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<PagedResult<ExternalOAuthServiceTenantLoginViewModel>> ListLoginsAsync(ClaimsPrincipal user, int oauthServiceId, ListQuery query)
     {
-        if (!HasPermission("Services.Connections.View", "Services.Connections.Write"))
+        if (!HasPermission(ExternalServicePermissions.Read))
             return new PagedResult<ExternalOAuthServiceTenantLoginViewModel>();
 
         using var db = CreateDb();
@@ -316,7 +316,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<bool> RevokeLoginAsync(ClaimsPrincipal user, int externalOAuthServiceTenantLoginId)
     {
-        if (!HasPermission("Services.Connections.Write")) return false;
+        if (!HasPermission(ExternalServicePermissions.Credentials)) return false;
         using var db = CreateDb();
         var sysAdmin = IsSysAdmin();
         var currentTenantId = db.CurrentTenantId;
@@ -364,7 +364,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
     /// </remarks>
     public async Task<ExternalServiceCredentialSaveResult> SaveCredentialsAsync(ClaimsPrincipal user, ExternalServiceCredentialInputViewModel input)
     {
-        if (!HasPermission("Services.Connections.Write"))
+        if (!HasPermission(ExternalServicePermissions.Credentials))
             return ExternalServiceCredentialSaveResult.Failed("Insufficient permission.");
 
         using var db = CreateDb();
@@ -410,7 +410,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
     /// <inheritdoc />
     public async Task<bool> DeleteCredentialsAsync(ClaimsPrincipal user, int externalOAuthServiceTenantLoginId)
     {
-        if (!HasPermission("Services.Connections.Write")) return false;
+        if (!HasPermission(ExternalServicePermissions.Credentials)) return false;
         using var db = CreateDb();
         var sysAdmin = IsSysAdmin();
         var currentTenantId = db.CurrentTenantId;
@@ -442,7 +442,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<ExternalServiceDetailsViewModel?> GetDetailsAsync(ClaimsPrincipal user, int oauthServiceId)
     {
-        if (!HasPermission("Services.Connections.View", "Services.Connections.Write")) return null;
+        if (!HasPermission(ExternalServicePermissions.Read)) return null;
         using var db = CreateDb();
         // no lazy loading on untracked entities - the parameters are included explicitly
         var entity = await AccessibleServices(db, false).AsNoTracking().Include(n => n.TokenParameters)
@@ -454,8 +454,13 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
         }
 
         var serviceDef = entity.ToServiceDefinition<TTenant, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin>(true);
+        // Der Kontext laeuft mit ShowAllTenants: ohne Einschraenkung waere ein globaler Dienst fuer jeden Mandanten
+        // "verbunden", sobald irgendein Mandant ein Token hat. Ein Sysadmin sieht weiterhin den Gesamtstand.
+        var sysAdmin = IsSysAdmin();
+        var currentTenantId = db.CurrentTenantId;
         var isConnected = entity.AuthenticationType != ExternalServiceAuthenticationType.OAuthAuthorizationFlow
-            || await db.ExternalOAuthServiceTenantLogins.AnyAsync(l => l.OAuthServiceId == oauthServiceId && !l.Revoked);
+            || await db.ExternalOAuthServiceTenantLogins.AnyAsync(l => l.OAuthServiceId == oauthServiceId && !l.Revoked
+                                                                       && (sysAdmin || l.TenantId == currentTenantId));
 
         return new ExternalServiceDetailsViewModel
         {
@@ -477,7 +482,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<ExternalServiceTestResultViewModel> PerformTestAsync(ClaimsPrincipal user, ExternalServiceTestRequestViewModel request)
     {
-        if (!HasPermission("Services.Connections.View", "Services.Connections.Write"))
+        if (!HasPermission(ExternalServicePermissions.View, ExternalServicePermissions.Write))
             return new ExternalServiceTestResultViewModel { ErrorMessage = "Insufficient permission", IsSuccess = false };
         if (oauthClientFactory == null)
             return new ExternalServiceTestResultViewModel { ErrorMessage = "OAuth client factory is not registered", IsSuccess = false };
@@ -530,7 +535,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<PagedResult<ExternalOAuthServiceParameterViewModel>> ListParametersAsync(ClaimsPrincipal user, int oauthServiceId, ListQuery query)
     {
-        if (!HasPermission("Services.Connections.View", "Services.Connections.Write"))
+        if (!HasPermission(ExternalServicePermissions.View, ExternalServicePermissions.Write))
             return new PagedResult<ExternalOAuthServiceParameterViewModel>();
 
         using var db = CreateDb();
@@ -555,7 +560,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<ExternalOAuthServiceParameterSaveResult> SaveParameterAsync(ClaimsPrincipal user, ExternalOAuthServiceParameterViewModel input)
     {
-        if (!HasPermission("Services.Connections.Write"))
+        if (!HasPermission(ExternalServicePermissions.Write))
             return ExternalOAuthServiceParameterSaveResult.Failed("Insufficient permission.");
 
         using var db = CreateDb();
@@ -623,7 +628,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
 
     public async Task<bool> DeleteParameterAsync(ClaimsPrincipal user, int oauthServiceId, int oauthServiceParameterId)
     {
-        if (!HasPermission("Services.Connections.Write")) return false;
+        if (!HasPermission(ExternalServicePermissions.Write)) return false;
         using var db = CreateDb();
         var service = await AccessibleServices(db, true).Include(n => n.TokenParameters)
             .FirstOrDefaultAsync(n => n.OAuthServiceId == oauthServiceId);

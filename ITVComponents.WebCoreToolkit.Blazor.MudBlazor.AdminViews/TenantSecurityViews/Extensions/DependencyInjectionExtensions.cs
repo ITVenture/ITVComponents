@@ -1,5 +1,9 @@
 ﻿using ITVComponents.WebCoreToolkit.AspExtensions.Options;
 using ITVComponents.WebCoreToolkit.Blazor.Extensions;
+using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.TenantSecurityViews.Components.ClientApps;
+using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.TenantSecurityViews.Components.ExternalServices;
+using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.TenantSecurityViews.Components.SharedAssets;
+using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
 using ITVComponents.WebCoreToolkit.Blazor.SharedComponents.Diagnostics;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Helpers.Models;
@@ -185,6 +189,7 @@ public static class DependencyInjectionExtensions
                     TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter,
                     TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService,
                     TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig>>();
+            RegisterClientAppSettings(services);
         }
 
         if (partTypeLoadBehaviorOptions.ShouldLoadType(
@@ -270,6 +275,7 @@ public static class DependencyInjectionExtensions
                     TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter,
                     TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService,
                     TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig>>();
+            RegisterExternalServiceSettings(services);
         }
 
         if (partTypeLoadBehaviorOptions.ShouldLoadType(
@@ -379,6 +385,7 @@ public static class DependencyInjectionExtensions
         if (partTypeLoadBehaviorOptions.ShouldLoadType(typeof(SharedAssetAdminHandler)))
         {
             services.AddScoped<ISharedAssetAdminHandler, SharedAssetAdminHandler>();
+            RegisterShareSettings(services);
         }
 
         if (partTypeLoadBehaviorOptions.ShouldLoadType(typeof(AssetAccessLogAdminHandler)))
@@ -418,6 +425,66 @@ public static class DependencyInjectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// Reiter "Freigaben" der Mandanten-Einstellungen (Leitfaden §133). Ohne Rechte wie die Seite: jeder sieht dort
+    /// die Freigaben, die er verwalten darf.
+    /// </summary>
+    internal static void RegisterShareSettings(IServiceCollection services)
+        => services.RegisterSettingsModule<SharedAssetsSettings>(m =>
+        {
+            m.Key = "sharing.shares";
+            m.TitleResource = typeof(ShareMessages);
+            m.TitleKey = "Shares_PageTitle";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.Share;
+            m.Order = 600;
+        });
+
+    /// <summary>
+    /// Reiter "Client-Anwendungen" und "Geraete-Kopplung" (Leitfaden §133). Rechte und Features wie die SecureView
+    /// der Seiten; die Kopplung haengt an den Client-Anwendungen, darum kommen beide zusammen.
+    /// </summary>
+    internal static void RegisterClientAppSettings(IServiceCollection services)
+    {
+        services.RegisterSettingsModule<ClientAppsSettings>(m =>
+        {
+            m.Key = "connectivity.clientapps";
+            m.TitleResource = typeof(ClientAppMessages);
+            m.TitleKey = "App_Title";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.Apps;
+            m.Order = 700;
+            m.RequiredPermissions = "Apps.View,Apps.Write";
+            m.RequiredFeatures = ClientAppFeatures;
+        });
+        services.RegisterSettingsModule<DevicePairingSettings>(m =>
+        {
+            m.Key = "connectivity.devicepairing";
+            m.TitleResource = typeof(ClientAppMessages);
+            m.TitleKey = "Pair_Title";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.PhonelinkSetup;
+            m.Order = 710;
+            m.RequiredPermissions = "Apps.Pairing.Confirm";
+            m.RequiredFeatures = ClientAppFeatures;
+        });
+    }
+
+    private const string ClientAppFeatures = "ITVCustomerViews,ITVAdminViews";
+
+    /// <summary>
+    /// Reiter "Externe Dienste": nur die eigenen Zugangsdaten des Mandanten (Leitfaden §133). Die Pflege der
+    /// Definitionen bleibt auf <c>/Connectivity/Services</c> (Portal-Administration).
+    /// </summary>
+    internal static void RegisterExternalServiceSettings(IServiceCollection services)
+        => services.RegisterSettingsModule<ExternalServiceCredentialsSettings>(m =>
+        {
+            m.Key = "connectivity.credentials";
+            m.TitleResource = typeof(TenantSettingsMessages);
+            m.TitleKey = "Section_ExternalServiceCredentials";
+            m.Icon = global::MudBlazor.Icons.Material.Filled.VpnLock;
+            m.Order = 720;
+            m.RequiredPermissions = $"{ExternalServicePermissions.ManageCredentials},{ExternalServicePermissions.Write}";
+            m.RequiredFeatures = ClientAppFeatures;
+        });
 
     /// <summary>
     /// Registers the strategy-specific Blazor component that renders the "Users" tab inside the

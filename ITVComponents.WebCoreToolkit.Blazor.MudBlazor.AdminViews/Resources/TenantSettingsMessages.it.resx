@@ -54,4 +54,5 @@
   <data name="TenantSettings_NotActive" xml:space="preserve"><value>La pagina delle impostazioni non è attivata.</value></data>
   <data name="TenantSettings_NoSections" xml:space="preserve"><value>Qui non sono disponibili impostazioni per lei.</value></data>
   <data name="TenantSettings_SectionFailed" xml:space="preserve"><value>Non è stato possibile visualizzare questa sezione. L&apos;errore è stato registrato.</value></data>
+  <data name="Section_ExternalServiceCredentials" xml:space="preserve"><value>Servizi esterni</value></data>
 </root>

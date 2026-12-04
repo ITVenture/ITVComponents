@@ -1,0 +1,67 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Logging
+
+@inject IExternalServiceAdminHandler Handler
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject ILogger<ServiceConnectPanel> Logger
+
+@* Verbindungsstand und OAuth-Anmeldung eines Dienstes mit Authorization-Code, aus Sicht des eigenen Mandanten.
+   Ohne die Definitionsfelder der Portal-Ansicht (ServiceDetailsPanel). *@
+@if (loading)
+{
+    <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+}
+else if (details is null)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true">Service details unavailable.</MudAlert>
+}
+else
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+        @if (details.IsConnected)
+        {
+            <MudChip T="string" Color="Color.Success" Size="Size.Small">Connected</MudChip>
+            <MudText Typo="Typo.body2"><em>To disconnect, revoke the token below.</em></MudText>
+        }
+        else
+        {
+            <MudChip T="string" Color="Color.Warning" Size="Size.Small">Not connected</MudChip>
+            @if (CanWrite)
+            {
+                <MudButton StartIcon="@Icons.Material.Filled.Link" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small"
+                           OnClick="Connect">Connect</MudButton>
+            }
+        }
+    </MudStack>
+}
+
+@code {
+    [Parameter, EditorRequired] public int OAuthServiceId { get; set; }
+    [Parameter] public bool CanWrite { get; set; }
+
+    private ExternalServiceDetailsViewModel? details;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthState.GetAuthenticationStateAsync();
+        details = await Handler.GetDetailsAsync(auth.User, OAuthServiceId);
+        loading = false;
+    }
+
+    private void Connect()
+    {
+        if (details is null) return;
+        var authorizeUrl = AuthorizeFlowLink.Build(details, Navigation.BaseUri);
+        if (authorizeUrl is null)
+        {
+            Logger.LogWarning("External service {OAuthServiceId} can not be connected: it has no authorization endpoint.", details.OAuthServiceId);
+            Snackbar.Add("No authorization endpoint configured", Severity.Error);
+            return;
+        }
+
+        Navigation.NavigateTo(authorizeUrl, forceLoad: true);
+    }
+}

@@ -1,6 +1,6 @@
 # ISSUE: Modul `TenantSettings` – Mandanten-Einstellungen auf einer Seite mit Reitern
 
-**Status:** Schritte 1–3 umgesetzt (Leitfaden §130–§132), Schritte 4–5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE288 · **Umfang:** nur Blazor (MVC unverändert)
+**Status:** Schritte 1–4 umgesetzt (Leitfaden §130–§133), Schritt 5 offen · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE288 · **Umfang:** nur Blazor (MVC unverändert)
 
 ## Worum es geht
 
@@ -126,7 +126,7 @@ Schalter merkt nichts.
 | `/Account/Shares` | AdminViews/TSV | `sharing.shares` | |
 | `/Connectivity/ClientApps` | AdminViews/TSV | `connectivity.clientapps` | wird auch von der Portal-Administration genutzt, siehe 3. |
 | `/Connectivity/DevicePairing` | AdminViews/TSV | `connectivity.devicepairing` | dto. |
-| `/Connectivity/Services`, nur Zugangsdaten | AdminViews/TSV | `connectivity.credentials` | **vorher prüfen:** Nach §88 ff. sind Definition (Portal) und Zugangsdaten (Mandant) getrennt; nur der Mandanten-Teil gehört hierher. |
+| `/Connectivity/Services`, nur Zugangsdaten | AdminViews/TSV | `connectivity.credentials` | Eigene Komponente mit Seite `/Connectivity/Credentials` und neuem Recht `Services.Connections.ManageCredentials`; `/Connectivity/Services` bleibt Portal-Administration (§133.1). |
 
 **Rücksprung-URLs:** Die Stripe-Kontoeinrichtung und der Zugangs-Assistent springen per
 `NavigateTo(forceLoad)` auf die alte Route zurück. Dank 3. landet man trotzdem richtig. Sauberer ist es,
@@ -159,10 +159,10 @@ den Rücksprung direkt auf den Deep-Link zu setzen, wenn der Reiter aktiv ist.
    - Umleitung nur unter allen drei Bedingungen
 2. Onboarding-Admin in Reiter aufteilen, `tenant.locale` neu, `/Onboarding/BillingProfile` als Hülle.
 3. BillingViews: Abo und Zahlungen samt Rücksprung-URLs.
-4. TSV: Freigaben, ClientApps, DevicePairing; Zugangsdaten nach Prüfung.
+4. TSV: Freigaben, ClientApps, DevicePairing; Zugangsdaten als eigener Reiter (§133.1).
 5. MiniStore stellt um (Host).
 
 ## Offen
 
-- `connectivity.credentials`: Lässt sich der Mandanten-Teil von `/Connectivity/Services` sauber vom
-  Portal-Teil trennen, oder braucht es eine eigene Komponente?
+- ~~`connectivity.credentials`: Mandanten-Teil von `/Connectivity/Services` trennbar?~~ Entschieden: eigene, schmale
+  Komponente samt Recht `Services.Connections.ManageCredentials` (§133.1).

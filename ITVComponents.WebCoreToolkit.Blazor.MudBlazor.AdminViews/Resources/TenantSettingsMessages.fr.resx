@@ -54,4 +54,5 @@
   <data name="TenantSettings_NotActive" xml:space="preserve"><value>La page des paramètres n&apos;est pas activée.</value></data>
   <data name="TenantSettings_NoSections" xml:space="preserve"><value>Aucun paramètre ne vous est accessible ici.</value></data>
   <data name="TenantSettings_SectionFailed" xml:space="preserve"><value>Cette section n&apos;a pas pu être affichée. L&apos;erreur a été consignée.</value></data>
+  <data name="Section_ExternalServiceCredentials" xml:space="preserve"><value>Services externes</value></data>
 </root>
