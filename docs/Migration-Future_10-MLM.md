@@ -10823,6 +10823,10 @@ Mehrfachauswahl, Breite, bisheriges Verhalten ohne Regeln).
 
 ## 130. Mandanten-Einstellungen: Seite `/TenantSettings` mit Reitern aus den Modulen — **kein Schema-Change, additiv**
 
+**Einbau in einer Anwendung:** Schritt-für-Schritt-Anleitung samt Liste aller Reiter in
+`docs/ISSUE-TenantSettings-Module.md`, Abschnitt „Einbau in einer Anwendung (Host)". §130–§133 beschreiben die
+Änderungen im Einzelnen.
+
 Aus `docs/ISSUE-TenantSettings-Module.md`, Schritt 1 (Grundlage). Die Einstellungen, die ein Mandant für sich selbst
 pflegt, kommen auf eine Seite. Jedes Modul, ob aus dem Toolkit oder aus der Anwendung, steuert Reiter bei. Nur Blazor;
 MVC bleibt, wie es ist. Die Toolkit-Reiter selbst (Onboarding-Admin, Abo, Zahlungen, Freigaben, Geräte) folgen in

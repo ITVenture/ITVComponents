@@ -148,6 +148,113 @@ den Rücksprung direkt auf den Deep-Link zu setzen, wenn der Reiter aktiv ist.
 - MiniStore schaltet TenantSettings ein und blendet die Systemansichten aus, die die Kasse
   zusammenfasst: `payments.terminals`, `connectivity.clientapps`, `connectivity.devicepairing`.
 
+## Einbau in einer Anwendung (Host)
+
+Ab 5.0.0-PRE288 stehen die Schritte 1–4 im Toolkit (Leitfaden §130–§133). Hier steht, was eine Anwendung tun muss, um
+die Seite zu nutzen. Am Beispiel MiniStore, gilt aber für jeden Host.
+
+### 1. Seite einschalten
+
+Im WebPart von AdminViews (neben `Onboarding` und `Help`):
+
+```json
+"TenantSettings": {
+  "Activate": true,
+  "DisabledModules": [ "payments.terminals", "connectivity.clientapps", "connectivity.devicepairing" ]
+}
+```
+
+- Die Seite heisst `/TenantSettings`, ein Reiter direkt `/TenantSettings/<key>`. Den **Menüeintrag** legt der Host selbst
+  an. Die bisherigen Menüeinträge auf die alten Seiten können bleiben (sie leiten um) oder entfallen.
+- Ohne `Activate` ändert sich nichts: Alle alten Seiten verhalten sich wie bisher.
+- Ein Eintrag in `DisabledModules`, der auf keinen Reiter passt, steht beim Start als Warnung im Log, zusammen mit den
+  angemeldeten Keys. `connectivity.*` würde auch `connectivity.credentials` ausblenden; darum einzeln aufzählen.
+
+### 2. Welche Reiter das Toolkit mitbringt
+
+Ein Reiter erscheint nur, wenn das zugehörige Modul aktiv ist und der Benutzer Recht und Feature hat.
+
+| Key | Inhalt | Kommt mit | Alte Seite (leitet um) |
+|---|---|---|---|
+| `tenant.address` | Rechnungsadresse | Onboarding-Admin | `/Onboarding/BillingProfile` |
+| `tenant.locale` | Sprache & Zeitzone | Onboarding-Admin | – |
+| `tenant.users` | Benutzer | Onboarding-Admin | – |
+| `tenant.rolemappings` | Rollen-Zuordnung | Onboarding-Admin | – |
+| `tenant.subtenants` | Unter-Mandanten (nur Baum) | Onboarding-Admin | – |
+| `tenant.consents` | Zustimmungen | Onboarding-Admin | – |
+| `billing.subscription` | Abo | `AddMudBlazorBillingViews` | `/Account/Manage/Subscription` |
+| `payments.account` | Zahlungskonto | `ActivatePaymentViews` | `/Account/Manage/Payments` |
+| `payments.ownaccess` | eigene Anbieter-Zugänge | Payment- oder Terminal-Views | `/Account/Manage/Payments/OwnAccess` |
+| `payments.terminals` | Terminals | `ActivateTerminalViews` | `/Account/Manage/Payments/Terminals` |
+| `sharing.shares` | Freigaben | TSV | `/Account/Shares` |
+| `connectivity.clientapps` | Client-Anwendungen | TSV | `/Connectivity/ClientApps` |
+| `connectivity.devicepairing` | Geräte-Kopplung | TSV | `/Connectivity/DevicePairing` |
+| `connectivity.credentials` | Zugangsdaten externer Dienste | TSV | `/Connectivity/Credentials` (neu) |
+
+Die alten Seiten leiten nur um, wenn die Seite aktiv, der Reiter nicht abgeschaltet und für den Benutzer sichtbar ist.
+Sonst zeigen sie den Inhalt wie bisher. Ein abgeschalteter Reiter bleibt also über seine alte Route erreichbar.
+Abfrage-Parameter gehen mit; die Rücksprünge von Stripe (Checkout, Connect) brauchen deshalb keine Anpassung.
+
+### 3. Eigene Reiter anmelden
+
+```csharp
+services.RegisterSettingsModule<StoreReceiptSettings>(m =>
+{
+    m.Key = "store.receipt";
+    m.TitleResource = typeof(StoreMessages);
+    m.TitleKey = "Settings_Receipt";
+    m.Icon = Icons.Material.Filled.Receipt;
+    m.Order = 800;                          // Toolkit belegt 100–720
+    m.RequiredPermissions = "Store.Settings.Write";
+    m.RequiredFeatures = "MiniStore.Core";
+});
+```
+
+- Die Komponente ist eigenständig: Sie injiziert ihre Dienste, prüft feinere Rechte selbst und speichert selbst.
+  Keine `@page`, kein `@rendermode` in der Komponente (die Seite ist schon InteractiveServer).
+- Über `[CascadingParameter] TenantSettingsContext? SettingsContext` kommen Key, `IsNarrow` und der Mandant. Auf einer
+  eigenen Route ist der Kontext `null`.
+- Eine Ausnahme im Reiter reisst die Seite nicht mit: Sie wird protokolliert, der Reiter zeigt einen Hinweis.
+- Gleiche Komponente unter gleichem Key zweimal angemeldet: Leerlauf. Andere Komponente unter bekanntem Key: der erste
+  gewinnt, Fehler im Log.
+
+### 4. Bisherige Seite der Anwendung zur Hülle machen
+
+Den Inhalt in die Reiter-Komponente verschieben, die Seite behält Route, Titel und Überschrift:
+
+```razor
+@page "/Settings/Store"
+@rendermode @(RenderMode.InteractiveServer)
+@attribute [Authorize]
+@using ITVComponents.WebCoreToolkit.Blazor.TenantSettings
+
+<PageTitle>…</PageTitle>
+<SettingsModuleRedirect Key="store.general">
+    <MudText Typo="Typo.h5">…</MudText>
+    <StoreGeneralSettings />
+</SettingsModuleRedirect>
+```
+
+### 5. Was sich für die Anwendung sonst ändert
+
+- **Sprache & Zeitzone** pflegt `tenant.locale` (`IOnboardingAdminHandler.Get/SaveTenantLocaleAsync`). Eigene Felder dafür
+  in den Einstellungen der Anwendung entfallen. Wer `IOnboardingAdminHandler` selbst implementiert: §131 (BREAKING).
+- **Neues Recht `Services.Connections.ManageCredentials`:** den Rollen der Mandanten-Admins zuweisen, damit sie ihre
+  Zugangsdaten externer Dienste pflegen können, ohne die Definitionen zu sehen (`Services.Connections.Write` reicht
+  weiterhin auch). Feature `ITVCustomerViews` oder `ITVAdminViews`.
+- Die Freigaben (`sharing.shares`) haben keine Rechteprüfung und erscheinen für jeden angemeldeten Benutzer. Nicht
+  gewünscht: in `DisabledModules` aufnehmen.
+
+### 6. Im Host prüfen
+
+- `/TenantSettings` mit und ohne `Activate`; Deep-Link auf einen Reiter; Reiterwechsel ändert die Adresse.
+- Alte Routen: leiten um, wenn aktiv; bei abgeschaltetem Reiter bleibt die alte Seite stehen.
+- Stripe-Checkout und Stripe-Connect laufen bis in den Reiter zurück und zeigen ihre Meldung.
+- Externe Dienste im Baum: Unter-Mandant eines verbundenen Mandanten zeigt „Connected from above", „Add own login"
+  legt ein eigenes Login an, das danach gilt.
+- Ein Benutzer nur mit `ManageCredentials` sieht `connectivity.credentials` und kann speichern, aber keine Definition
+  ändern.
+
 ## Reihenfolge
 
 1. Vertrag, Registry, Seite, WebPart-Abschnitt, `SettingsModuleRedirect`, Leitfaden §130. Tests (bUnit):
