@@ -1,6 +1,6 @@
 # ISSUE: `/TenantSettings` – CSS der linken Reiterleiste trifft auch Reiter innerhalb eines Reiters
 
-**Status:** umgesetzt (Leitfaden §139; Ausnahme über `:not(.itv-tenant-settings-section *)`) · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE290 ·
+**Status:** umgesetzt in 5.0.0-PRE291 (Leitfaden §139; Ausnahme über `:not(.itv-tenant-settings-section *)`) · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE290 ·
 **Quelle:** MiniStore, Reiter „Kassen“ (`store.tills`) unter `/TenantSettings`, Detail einer Kasse mit eigenen Reitern
 
 ## Worum es geht
