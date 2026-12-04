@@ -66,11 +66,14 @@ else
 
     /// <summary>
     /// The create page returns to MyTenants by itself. From the tab it comes back here instead: the current
-    /// address carries the tenant segment, which a fixed /Account/... target would lose.
+    /// address carries the tenant segment, which a fixed /Account/... target would lose. The tenant also goes along
+    /// as the starting point of the parent picker (§136).
     /// </summary>
     private string CreateLink => SettingsContext is null
         ? "/Account/Onboarding/CreateTenant"
-        : $"/Account/Onboarding/CreateTenant?returnUrl={Uri.EscapeDataString(Nav.Uri)}";
+        : string.IsNullOrEmpty(SettingsContext.TenantName)
+            ? $"/Account/Onboarding/CreateTenant?returnUrl={Uri.EscapeDataString(Nav.Uri)}"
+            : $"/Account/Onboarding/CreateTenant?returnUrl={Uri.EscapeDataString(Nav.Uri)}&tenant={Uri.EscapeDataString(SettingsContext.TenantName)}";
 
     protected override Task OnInitializedAsync() => ReloadAsync();
 

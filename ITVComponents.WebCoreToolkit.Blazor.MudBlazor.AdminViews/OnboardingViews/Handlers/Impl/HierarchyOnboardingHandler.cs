@@ -20,6 +20,7 @@ using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.V
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using ITVComponents.WebCoreToolkit.Security;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.OnboardingViews.Handlers.Impl;
 
@@ -43,6 +44,7 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
     private readonly ICustomCompanyInfoProvider customInfo;
     private readonly IConsentProvider consent;
     private readonly ILogger<HierarchyOnboardingHandler<TContext>> logger;
+    private readonly IPermissionScope? permissionScope;
 
     public HierarchyOnboardingHandler(
         IDbContextFactory<TContext> dbFactory,
@@ -54,7 +56,8 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
             HierarchyExternalOAuthServiceTenantLogin, HierarchyTenantContextSecurityTrustConfig> tenantInitializer,
         ICustomCompanyInfoProvider customInfo,
         IConsentProvider consent,
-        ILogger<HierarchyOnboardingHandler<TContext>> logger)
+        ILogger<HierarchyOnboardingHandler<TContext>> logger,
+        IPermissionScope? permissionScope = null)
     {
         this.dbFactory = dbFactory;
         this.userManager = userManager;
@@ -63,6 +66,7 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
         this.customInfo = customInfo;
         this.consent = consent;
         this.logger = logger;
+        this.permissionScope = permissionScope;
     }
 
     public bool UseHierarchy => true;
@@ -154,13 +158,13 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
         // A valid invitation token pins the parent and, optionally, the template/role to apply.
         var invitation = await ResolveInvitationAsync(db, input.InvitationToken, ct);
 
-        // Ein gewaehlter Elternmandant muss einer der eigenen sein (wie ListEligibleParentsAsync): die Auswahl kommt
-        // vom Client und darf keinen fremden Teilbaum oeffnen. Mit Einladung gilt deren Elternmandant.
+        // Ein gewaehlter Elternmandant muss einer sein, in dem der Benutzer TenantAdmin hat (wie ListEligibleParentsAsync):
+        // die Auswahl kommt vom Client und darf keinen fremden Teilbaum oeffnen. Mit Einladung gilt deren Elternmandant.
         if (invitation?.ParentTenantId == null && input.ParentTenantId is int requestedParent
-            && !await db.TenantUsers.AnyAsync(tu => tu.UserId == owner.Id && tu.Enabled == true && tu.TenantId == requestedParent, ct))
+            && !AdministeredFrom(db, owner.Id, null, requestedParent).Any(t => t.TenantId == requestedParent))
         {
-            logger.LogWarning("Onboarding rejected: user {User} picked tenant {ParentTenantId} as parent, but is no enabled member of it.",
-                owner.Id, requestedParent);
+            logger.LogWarning("Onboarding rejected: user {User} picked tenant {ParentTenantId} as parent, but holds no {Permission} there.",
+                owner.Id, requestedParent, ToolkitPermission.TenantAdmin);
             return null;
         }
 
@@ -532,7 +536,10 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
         return true;
     }
 
-    public async Task<TenantPickerItem[]> ListEligibleParentsAsync(ClaimsPrincipal user, CancellationToken ct = default)
+    public Task<TenantPickerItem[]> ListEligibleParentsAsync(ClaimsPrincipal user, CancellationToken ct = default)
+        => ListEligibleParentsAsync(user, null, ct);
+
+    public async Task<TenantPickerItem[]> ListEligibleParentsAsync(ClaimsPrincipal user, string? viewpointTenant, CancellationToken ct = default)
     {
         var owner = await userManager.GetUserAsync(user);
         if (owner == null)
@@ -540,18 +547,56 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
             return Array.Empty<TenantPickerItem>();
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var own = await (from tu in db.TenantUsers.AsNoTracking()
-            join t in db.Tenants.AsNoTracking() on tu.TenantId equals t.TenantId
-            where tu.UserId == owner.Id && tu.Enabled == true
-            orderby t.DisplayName, t.TenantName
-            select new { t.TenantId, Name = t.DisplayName ?? t.TenantName, t.ParentTenantId })
-            .ToListAsync(ct);
+        // Ausgangspunkt: der mitgegebene Mandant, sonst der aktuelle. Auf /Account/... ohne Mandanten-Segment ist der
+        // aktuelle der erste berechtigte - darum geben die Einstellungen ihren Mandanten mit.
+        var viewpoint = !string.IsNullOrEmpty(viewpointTenant) ? viewpointTenant : permissionScope?.PermissionPrefix;
+        if (string.IsNullOrEmpty(viewpoint))
+        {
+            logger.LogDebug("No current tenant for user {User}; the parent picker offers no tenant to create below.", owner.Id);
+            return Array.Empty<TenantPickerItem>();
+        }
 
-        // Baum der eigenen Mandanten: Elternteil ist der naechste Vorfahre, der selbst in der Liste steht. Zwischen-
-        // stufen, an denen der Benutzer nicht beteiligt ist, werden uebersprungen, aber nie gezeigt.
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var administered = AdministeredFrom(db, owner.Id, viewpoint, null)
+            .GroupBy(t => t.TenantId).Select(g => g.First())
+            .OrderBy(t => t.DisplayName ?? t.TenantName)
+            .Select(t => (t.TenantId, Name: t.DisplayName ?? t.TenantName, t.ParentTenantId))
+            .ToList();
+        return await ArrangeAsync(db, owner.Id, administered, ct);
+    }
+
+    /// <summary>
+    /// The viewpoint tenant and the tenants below it in which the user holds <c>TenantAdmin</c>, directly or through
+    /// roles inherited from parent tenants (<c>ChildTenantsWith</c>). Either <paramref name="viewpointName"/> or
+    /// <paramref name="viewpointId"/>. A failure is logged and yields nothing: no tenant is offered, none accepted.
+    /// </summary>
+    private List<HierarchyTenant> AdministeredFrom(TContext db, string userId, string? viewpointName, int? viewpointId)
+    {
+        var required = new[] { ToolkitPermission.TenantAdmin };
+        try
+        {
+            return (viewpointId != null
+                    ? db.ChildTenantsWith(userId, viewpointId, required)
+                    : db.ChildTenantsWith(userId, viewpointName!, required))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The tenants administered by user {User} below '{Viewpoint}' could not be read; no parent tenant is offered or accepted.",
+                userId, (object?)viewpointId ?? viewpointName);
+            return new List<HierarchyTenant>();
+        }
+    }
+
+    /// <summary>
+    /// Places the picker entries in a tree: each hangs below its nearest ancestor that is itself in the list.
+    /// Intermediate tenants without the permission are skipped, never shown.
+    /// </summary>
+    private async Task<TenantPickerItem[]> ArrangeAsync(TContext db, string userId,
+        List<(int TenantId, string Name, int? ParentTenantId)> own, CancellationToken ct)
+    {
         var eligible = own.Select(t => t.TenantId).ToHashSet();
-        var parentOf = own.GroupBy(t => t.TenantId).ToDictionary(g => g.Key, g => g.First().ParentTenantId);
+        var parentOf = own.ToDictionary(t => t.TenantId, t => t.ParentTenantId);
         var open = own.Where(t => t.ParentTenantId is int p && !eligible.Contains(p))
             .Select(t => t.ParentTenantId!.Value).Distinct().ToList();
         for (var depth = 0; open.Count != 0 && depth < MaxTreeDepth; depth++)
@@ -572,8 +617,8 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
 
         if (open.Count != 0)
         {
-            logger.LogWarning("The tenant tree above the tenants of user {User} is deeper than {Depth} levels or cyclic; the parent picker shows the remaining tenants at the top.",
-                owner.Id, MaxTreeDepth);
+            logger.LogWarning("The tenant tree above the tenants administered by user {User} is deeper than {Depth} levels or cyclic; the parent picker shows the remaining tenants at the top.",
+                userId, MaxTreeDepth);
         }
 
         int? NearestEligibleAncestor(int tenantId)
@@ -593,9 +638,7 @@ public class HierarchyOnboardingHandler<TContext> : IOnboardingHandler
             return null;
         }
 
-        return own.GroupBy(t => t.TenantId).Select(g => g.First())
-            .Select(t => new TenantPickerItem(t.TenantId, t.Name, NearestEligibleAncestor(t.TenantId)))
-            .ToArray();
+        return own.Select(t => new TenantPickerItem(t.TenantId, t.Name, NearestEligibleAncestor(t.TenantId))).ToArray();
     }
 
     /// <summary>Upper bound for walking up the tenant tree when building the parent picker.</summary>

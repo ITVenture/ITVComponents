@@ -99,10 +99,18 @@ public interface IOnboardingHandler
 
     /// <summary>
     /// Returns the tenants the user may pick as a parent for a new sub-tenant. The flat
-    /// strategy returns an empty array. The hierarchy strategy returns the tenants the user
-    /// is currently a member of.
+    /// strategy returns an empty array. The hierarchy strategy returns the current tenant and the
+    /// tenants below it in which the user holds <c>TenantAdmin</c> (§136).
     /// </summary>
     Task<TenantPickerItem[]> ListEligibleParentsAsync(ClaimsPrincipal user, CancellationToken ct = default);
+
+    /// <summary>
+    /// Like <see cref="ListEligibleParentsAsync(ClaimsPrincipal, CancellationToken)"/>, starting from
+    /// <paramref name="viewpointTenant"/> instead of the current tenant. Pages outside the tenant path
+    /// (<c>/Account/...</c>) pass the tenant the user came from. Only a starting point: the permission check stays.
+    /// </summary>
+    Task<TenantPickerItem[]> ListEligibleParentsAsync(ClaimsPrincipal user, string? viewpointTenant, CancellationToken ct = default)
+        => ListEligibleParentsAsync(user, ct);
 }
 
 /// <summary>

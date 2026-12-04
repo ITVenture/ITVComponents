@@ -11137,25 +11137,36 @@ Beim Anlegen eines Mandanten (`/Account/Onboarding/CreateTenant`, Baum-Modus, oh
 
 - **Mandant der obersten Ebene:** Es gelten weiter die Systemeinstellungen. Mit `DefaultParentTenant` landet der Mandant
   darunter (z. B. ADM), und die Maske sagt das. Ohne steht er an der Wurzel.
-- **Unter einem meiner Mandanten:** Auswahl in einem Baum im Aufklappmenü (`ParentTenantPicker`). Gezeigt werden die
-  Mandanten, an denen der Benutzer aktiv beteiligt ist. Sie hängen am nächsten Vorfahren, der selbst in der Liste steht;
-  Zwischenstufen ohne Beteiligung werden übersprungen, nie gezeigt. Beim Wechsel auf diese Option ist der erste Mandant
-  vorgewählt.
+- **Unter einem Mandanten, den ich verwalte:** Auswahl in einem Baum im Aufklappmenü (`ParentTenantPicker`). Gezeigt
+  werden, ausgehend vom aktuellen Mandanten, dieser selbst und die Mandanten darunter, in denen der Benutzer das Recht
+  `TenantAdmin` hat. Das gilt direkt oder über Rollen, die er von übergeordneten Mandanten erbt
+  (`IHierarchySecurityContext.ChildTenantsWith`). Jeder Eintrag hängt am nächsten Vorfahren, der selbst in der Liste
+  steht; Zwischenstufen ohne das Recht werden übersprungen, nie gezeigt. Beim Wechsel auf diese Option ist der erste
+  Mandant vorgewählt.
+- **Ausgangsmandant:** `/Account/Onboarding/CreateTenant` liegt ausserhalb des Mandanten-Pfads; der aktuelle Mandant
+  wäre dort im Pfad-Modus der erste berechtigte. Darum nimmt die Seite `tenant` als Abfrage-Parameter an, und der
+  Reiter `account.mytenants` gibt seinen Mandanten mit. Ohne Parameter gilt `IPermissionScope.PermissionPrefix`. Der
+  Parameter ist nur ein Ausgangspunkt, die Rechteprüfung bleibt. Ein anderer Ausgangsmandant zeigt nur Mandanten, die
+  der Benutzer dort auch verwaltet.
 
 Ist die oberste Ebene nicht erlaubt (`AllowRootTenantCreation = false` ohne `DefaultParentTenant`), gibt es nur den Baum.
-Ist der Benutzer an keinem Mandanten beteiligt, ist die zweite Option gesperrt.
+Verwaltet der Benutzer von dort aus keinen Mandanten, ist die zweite Option gesperrt.
 
 **Geändert:** Bisher blendete ein gesetzter `DefaultParentTenant` die Auswahl aus, und jeder neue Mandant landete dort.
 Jetzt erscheint die Auswahl auch dann. Wer den Mandanten unter einen eigenen stellt, weicht damit vom Standard ab; die
 Systemvorgabe gilt nur noch für „oberste Ebene".
 
-**Sicherheit:** Der Handler prüft jetzt, dass ein gewählter Elternmandant einer ist, an dem der Benutzer aktiv beteiligt
-ist. Sonst lehnt er die Anlage ab (Warnung im Log). Vorher übernahm er jede `ParentTenantId` aus dem Formular. Mit
-Einladung gilt wie bisher deren Elternmandant.
+**Sicherheit:** Der Handler prüft jetzt, dass der Benutzer im gewählten Elternmandanten `TenantAdmin` hat
+(`ChildTenantsWith` mit dem Elternmandanten als Ausgangspunkt). Sonst lehnt er die Anlage ab (Warnung im Log). Vorher
+übernahm er jede `ParentTenantId` aus dem Formular, und die Auswahl bot jeden Mandanten an, an dem der Benutzer
+beteiligt war. Kann `ChildTenantsWith` nicht gelesen werden, wird der Fehler protokolliert, und es gibt weder Angebot
+noch Annahme. Mit Einladung gilt wie bisher deren Elternmandant.
 
 **Verträge (additiv):** `TenantPickerItem` hat ein optionales drittes Feld `ParentTenantId` (Stellung im Baum der
-Liste), `OnboardingParentPolicy` ein optionales drittes Feld `TopLevelParent` (der konfigurierte Standard). Eigene
-`IOnboardingHandler` müssen nichts ändern; ohne `ParentTenantId` erscheint die Liste flach.
+Liste), `OnboardingParentPolicy` ein optionales drittes Feld `TopLevelParent` (der konfigurierte Standard).
+`IOnboardingHandler.ListEligibleParentsAsync(user, viewpointTenant, ct)` ist neu, mit einer Vorgabe-Umsetzung, die die
+bisherige Überladung ruft. Eigene `IOnboardingHandler` müssen nichts ändern; ohne `ParentTenantId` erscheint die Liste
+flach. `HierarchyOnboardingHandler` nimmt optional `IPermissionScope` an.
 
 **Texte:** `Onb_ParentPlacement`, `Onb_Parent_TopLevel`, `Onb_Parent_UnderOwn`, `Onb_Parent_TopLevelHint`,
 `Onb_Parent_TopLevelDefault`, `Onb_Parent_NoneAvailable` (en/de/fr/it). `Onb_ParentHint` wird nicht mehr verwendet.
@@ -11163,4 +11174,4 @@ Liste), `OnboardingParentPolicy` ein optionales drittes Feld `TopLevelParent` (d
 **Tests:** `ParentTenantPickerTest`: Baum aus der Liste (Elternteil ausserhalb = oben, ein Zyklus bricht nichts), oberste
 Ebene als Vorgabe mit Hinweis auf den Standard, Pflicht ohne oberste Ebene mit Vorwahl, ohne eigene Mandanten gesperrt.
 Den Aufbau der Liste und die Prüfung des Elternmandanten im Handler deckt kein Test ab: Für `HierarchyOnboardingHandler`
-gibt es keine Testumgebung mit Identity.
+gibt es keine Testumgebung mit Identity, und `ChildTenantsWith` läuft über Prozeduren, die InMemory nicht kennt.

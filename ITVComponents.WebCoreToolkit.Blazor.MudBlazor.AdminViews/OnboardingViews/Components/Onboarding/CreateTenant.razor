@@ -77,6 +77,13 @@
     [SupplyParameterFromQuery(Name = "returnUrl")]
     private string? ReturnUrl { get; set; }
 
+    /// <summary>
+    /// The tenant the user came from; the parent picker starts there (§136). This page lies outside the tenant path,
+    /// where the current tenant would be the first eligible one. Only a starting point: the permission check stays.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "tenant")]
+    private string? ViewpointTenant { get; set; }
+
     private const string DefaultReturn = "/Account/Onboarding/MyTenants";
 
     /// <summary>
@@ -117,7 +124,7 @@
         currentUser = state.User;
         if (state.User.Identity?.IsAuthenticated == true && !HasInvitation)
         {
-            parents = await Handler.ListEligibleParentsAsync(state.User);
+            parents = await Handler.ListEligibleParentsAsync(state.User, ViewpointTenant);
         }
 
         // Der Benutzer besteht schon: was er persoenlich in der geltenden Fassung bereits beantwortet hat,
