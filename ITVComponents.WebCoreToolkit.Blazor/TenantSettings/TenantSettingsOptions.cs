@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
@@ -29,5 +30,13 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
         /// Entries matching no opt-in section are reported as a warning at start.
         /// </summary>
         public List<string> EnabledModules { get; set; } = new();
+
+        /// <summary>
+        /// Position of sections by <see cref="SettingsModuleDescriptor.Key"/>, overriding the
+        /// <see cref="SettingsModuleDescriptor.Order"/> the module registered. Sections not named here keep their
+        /// registered order; equal values are ordered by key. Lets an application arrange the page as it needs.
+        /// Keys matching no registered section are reported as a warning at start.
+        /// </summary>
+        public Dictionary<string, int> ModuleOrder { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

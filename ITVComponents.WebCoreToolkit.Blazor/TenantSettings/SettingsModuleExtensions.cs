@@ -82,6 +82,17 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
             => services.ConfigureTenantSettings(o => o.EnabledModules.Add(keyOrPattern));
 
         /// <summary>
+        /// Places a section at <paramref name="order"/>, overriding the order its module registered; the code variant
+        /// of <see cref="TenantSettingsOptions.ModuleOrder"/>.
+        /// </summary>
+        /// <param name="services">the service collection</param>
+        /// <param name="key">the section key</param>
+        /// <param name="order">the position; lower comes first</param>
+        /// <returns>the service collection for chaining</returns>
+        public static IServiceCollection OrderSettingsModule(this IServiceCollection services, string key, int order)
+            => services.ConfigureTenantSettings(o => o.ModuleOrder[key] = order);
+
+        /// <summary>
         /// Changes the <see cref="TenantSettingsOptions"/>. The AdminViews WebPart uses it for its
         /// <c>TenantSettings</c> section; several calls add up.
         /// </summary>

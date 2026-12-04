@@ -161,7 +161,8 @@ Im WebPart von AdminViews (neben `Onboarding` und `Help`):
 "TenantSettings": {
   "Activate": true,
   "DisabledModules": [ "payments.terminals", "connectivity.clientapps", "connectivity.devicepairing" ],
-  "EnabledModules": [ "account.mytenants" ]
+  "EnabledModules": [ "account.mytenants" ],
+  "ModuleOrder": { "store.receipt": 50 }
 }
 ```
 
@@ -172,28 +173,30 @@ Im WebPart von AdminViews (neben `Onboarding` und `Help`):
   angemeldeten Keys. `connectivity.*` würde auch `connectivity.credentials` ausblenden; darum einzeln aufzählen.
 - `EnabledModules` schaltet Reiter zu, die von Haus aus aus sind (in der Tabelle unten „zuschaltbar"). Für alle anderen
   Reiter ändert ein Eintrag nichts und steht als Warnung im Log. `DisabledModules` geht vor (§135).
+- `ModuleOrder` legt die Position einzelner Reiter fest und gewinnt über die `Order` der Registrierung. Nicht genannte
+  Reiter behalten ihre `Order` (§138).
 
 ### 2. Welche Reiter das Toolkit mitbringt
 
 Ein Reiter erscheint nur, wenn das zugehörige Modul aktiv ist und der Benutzer Recht und Feature hat.
 
-| Key | Inhalt | Kommt mit | Alte Seite (leitet um) |
-|---|---|---|---|
-| `tenant.address` | Rechnungsadresse | Onboarding-Admin | `/Onboarding/BillingProfile` |
-| `tenant.locale` | Sprache & Zeitzone | Onboarding-Admin | – |
-| `tenant.users` | Benutzer | Onboarding-Admin | – |
-| `tenant.rolemappings` | Rollen-Zuordnung | Onboarding-Admin | – |
-| `tenant.subtenants` | Unter-Mandanten (nur Baum) | Onboarding-Admin | – |
-| `account.mytenants` | Meine Mandanten (**zuschaltbar**, ohne Rechte) | Onboarding | `/Account/Onboarding/MyTenants` (leitet **nicht** um) |
-| `tenant.consents` | Zustimmungen | Onboarding-Admin | – |
-| `billing.subscription` | Abo | `AddMudBlazorBillingViews` | `/Account/Manage/Subscription` |
-| `payments.account` | Zahlungskonto | `ActivatePaymentViews` | `/Account/Manage/Payments` |
-| `payments.ownaccess` | eigene Anbieter-Zugänge | Payment- oder Terminal-Views | `/Account/Manage/Payments/OwnAccess` |
-| `payments.terminals` | Terminals | `ActivateTerminalViews` | `/Account/Manage/Payments/Terminals` |
-| `sharing.shares` | Freigaben | TSV | `/Account/Shares` |
-| `connectivity.clientapps` | Client-Anwendungen | TSV | `/Connectivity/ClientApps` |
-| `connectivity.devicepairing` | Geräte-Kopplung | TSV | `/Connectivity/DevicePairing` |
-| `connectivity.credentials` | Zugangsdaten externer Dienste | TSV | `/Connectivity/Credentials` (neu) |
+| Key | Order | Inhalt | Kommt mit | Alte Seite (leitet um) |
+|---|---|---|---|---|
+| `tenant.address` | 100 | Rechnungsadresse | Onboarding-Admin | `/Onboarding/BillingProfile` |
+| `tenant.locale` | 110 | Sprache & Zeitzone | Onboarding-Admin | – |
+| `tenant.users` | 200 | Benutzer | Onboarding-Admin | – |
+| `tenant.rolemappings` | 210 | Rollen-Zuordnung | Onboarding-Admin | – |
+| `tenant.subtenants` | 220 | Unter-Mandanten (nur Baum) | Onboarding-Admin | – |
+| `account.mytenants` | 230 | Meine Mandanten (**zuschaltbar**, ohne Rechte) | Onboarding | `/Account/Onboarding/MyTenants` (leitet **nicht** um) |
+| `tenant.consents` | 300 | Zustimmungen | Onboarding-Admin | – |
+| `billing.subscription` | 400 | Abo | `AddMudBlazorBillingViews` | `/Account/Manage/Subscription` |
+| `payments.account` | 500 | Zahlungskonto | `ActivatePaymentViews` | `/Account/Manage/Payments` |
+| `payments.ownaccess` | 510 | eigene Anbieter-Zugänge | Payment- oder Terminal-Views | `/Account/Manage/Payments/OwnAccess` |
+| `payments.terminals` | 520 | Terminals | `ActivateTerminalViews` | `/Account/Manage/Payments/Terminals` |
+| `sharing.shares` | 600 | Freigaben | TSV | `/Account/Shares` |
+| `connectivity.clientapps` | 700 | Client-Anwendungen | TSV | `/Connectivity/ClientApps` |
+| `connectivity.devicepairing` | 710 | Geräte-Kopplung | TSV | `/Connectivity/DevicePairing` |
+| `connectivity.credentials` | 720 | Zugangsdaten externer Dienste | TSV | `/Connectivity/Credentials` (neu) |
 
 Die alten Seiten leiten nur um, wenn die Seite aktiv, der Reiter nicht abgeschaltet und für den Benutzer sichtbar ist.
 Sonst zeigen sie den Inhalt wie bisher. Ein abgeschalteter Reiter bleibt also über seine alte Route erreichbar.
@@ -255,9 +258,10 @@ Den Inhalt in die Reiter-Komponente verschieben, die Seite behält Route, Titel 
 
 ### 6. Im Host prüfen
 
-- Reiter links (ab `md`): Leiste bleibt beim Scrollen eines langen Reiters stehen. Hat der Host über der MudAppBar
-  noch eine feste Kopfzeile, `--itv-tenant-settings-offset` setzen (§134). Kommt das Layout gar nicht an, fehlt in der
-  Host-Seite das Bundle `<Anwendung>.styles.css`.
+- Reiter links (ab `md`): Die Seite füllt das Fenster, Leiste und Inhalt scrollen getrennt, beim Reiterwechsel springt
+  nichts (§137). Die Oberkante wird gemessen. Stimmt sie trotzdem nicht, `--itv-tenant-settings-offset` setzen. Kommt
+  das Layout gar nicht an, fehlt in der Host-Seite das Bundle `<Anwendung>.styles.css`. Auswahllisten in einem
+  gescrollten Reiter öffnen an der richtigen Stelle.
 
 - `/TenantSettings` mit und ohne `Activate`; Deep-Link auf einen Reiter; Reiterwechsel ändert die Adresse.
 - Alte Routen: leiten um, wenn aktiv; bei abgeschaltetem Reiter bleibt die alte Seite stehen.

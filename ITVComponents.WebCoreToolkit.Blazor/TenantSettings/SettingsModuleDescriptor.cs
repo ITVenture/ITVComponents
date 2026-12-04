@@ -40,7 +40,10 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
         /// <summary>Icon of the tab as an SVG string (e.g. a MudBlazor <c>Icons.Material.*</c> value). Optional.</summary>
         public string? Icon { get; set; }
 
-        /// <summary>Position of the tab; lower comes first, equal values are ordered by <see cref="Key"/>.</summary>
+        /// <summary>
+        /// Position of the tab as the module wishes it; lower comes first, equal values are ordered by <see cref="Key"/>.
+        /// An entry in <see cref="TenantSettingsOptions.ModuleOrder"/> overrides it.
+        /// </summary>
         public int Order { get; set; }
 
         /// <summary>

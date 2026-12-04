@@ -50,10 +50,31 @@ namespace ITVComponents.WebCoreToolkit.Blazor.TenantSettings
                     pattern, string.Join(", ", unique.Where(d => d.OptIn).Select(d => d.Key)));
             }
 
+            // The configured order wins over the one the module asked for (§138). A new dictionary: the options may
+            // have been filled through a binder that dropped the case-insensitive comparer.
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in settings.ModuleOrder ?? new Dictionary<string, int>())
+            {
+                var key = entry.Key?.Trim() ?? string.Empty;
+                if (key.Length == 0)
+                {
+                    logger.LogWarning("An empty key in TenantSettings:ModuleOrder is ignored.");
+                    continue;
+                }
+
+                if (!registered.Contains(key))
+                {
+                    logger.LogWarning("TenantSettings:ModuleOrder entry '{Entry}' matches no registered settings module; registered are: {Keys}.",
+                        key, string.Join(", ", unique.Select(d => d.Key)));
+                }
+
+                order[key] = entry.Value;
+            }
+
             Modules = unique
                 .Where(d => !d.OptIn || optIn.Any(p => Matches(p, d.Key)))
                 .Where(d => !patterns.Any(p => Matches(p, d.Key)))
-                .OrderBy(d => d.Order)
+                .OrderBy(d => order.TryGetValue(d.Key, out var configured) ? configured : d.Order)
                 .ThenBy(d => d.Key, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             foreach (var module in Modules)

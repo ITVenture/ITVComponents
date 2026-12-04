@@ -1,6 +1,6 @@
 # ISSUE: `/TenantSettings` – Reiterleiste linksbündig, Inhalt getrennt scrollbar, mehr Abstand
 
-**Status:** umgesetzt (Leitfaden §134; Weg 2a, Leiste `sticky`) · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE289 ·
+**Status:** umgesetzt (Leitfaden §134; seit §137 Weg 2b: Seite füllt das Fenster, Leiste und Inhalt scrollen getrennt) · **Datum:** 2026-12-04 · **Version:** 5.0.0-PRE289 ·
 **Quelle:** MiniStore, Ladeneinstellungen unter `/TenantSettings` (14 sichtbare Reiter, Toolkit und Anwendung gemischt)
 
 ## Worum es geht

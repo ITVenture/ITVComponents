@@ -1,9 +1,12 @@
 @namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.TenantSettingsViews.Components
+@using Microsoft.JSInterop
 @inject IServiceProvider Services
 @inject NavigationManager Navigation
 @inject IStringLocalizerFactory LocalizerFactory
 @inject IStringLocalizer<TenantSettingsMessages> L
 @inject ILogger<TenantSettingsView> Logger
+@inject IJSRuntime Js
+@implements IAsyncDisposable
 
 @* Mandanten-Einstellungen: eine Seite, deren Reiter die Module ueber RegisterSettingsModule beisteuern
    (Leitfaden §130). Die Seite kennt nur den Komponententyp; Rechte und Features des Reiters entscheiden, ob er
@@ -35,11 +38,11 @@ else
         else
         {
             var index = IndexOf(visible);
-            @* mb-6: Abstand zum unteren Displayrand fuer die Speichern-Knoepfe der Reiter (siehe Onboarding-Admin).
-               Reiter links (ab md): Leiste linksbuendig und mitlaufend, mehr Abstand zum Inhalt (TenantSettingsView.razor.css);
-               Reiter oben bleiben wie sie sind. *@
-            <div class="@(compact ? "itv-tenant-settings" : "itv-tenant-settings itv-tenant-settings-vertical")">
-            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="@(compact ? "pa-4" : "px-6 py-4")" Class="mb-6"
+            @* Reiter links (ab md): fuellt das Fenster nach unten, Leiste und Inhalt scrollen je fuer sich, Leiste
+               linksbuendig, mehr Abstand zum Inhalt (TenantSettingsView.razor.css, tenant-settings.js).
+               Reiter oben bleiben wie sie sind; mb-6 dort: Abstand zum unteren Displayrand fuer die Speichern-Knoepfe. *@
+            <div @ref="tabsHost" class="@(compact ? "itv-tenant-settings" : "itv-tenant-settings itv-tenant-settings-vertical")">
+            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="@(compact ? "pa-4" : "px-6 py-4")" Class="@(compact ? "mb-6" : null)"
                      KeepPanelsAlive="false" Position="@(compact ? Position.Top : Position.Left)"
                      ActivePanelIndex="index" ActivePanelIndexChanged="@(i => Select(visible, i))">
                 @foreach (var module in visible)
@@ -80,6 +83,69 @@ else
     private bool compact;
     private string? reportedUnknownSection;
     private readonly HashSet<string> reportedTitles = new(StringComparer.OrdinalIgnoreCase);
+    private const string ModulePath = "./_content/ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews/tenant-settings.js";
+    private ElementReference tabsHost;
+    private IJSObjectReference? module;
+    private bool fitted;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Nur mit Reitern links fuellt der Container das Fenster; die Oberkante kennt erst der Browser. Laeuft nur
+        // interaktiv: beim statischen Vorrendern gibt es kein OnAfterRender.
+        var wanted = !compact && tabsHost.Context is not null;
+        if (wanted == fitted)
+        {
+            return;
+        }
+
+        try
+        {
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", ModulePath);
+            if (module is null)
+            {
+                Logger.LogDebug("The layout helper of the tenant settings page is not available; the estimated height is used.");
+                return;
+            }
+
+            await module.InvokeVoidAsync(wanted ? "fit" : "unfit", tabsHost);
+            fitted = wanted;
+        }
+        catch (JSDisconnectedException ex)
+        {
+            Logger.LogDebug(ex, "The circuit was gone before the tenant settings page could measure its layout.");
+        }
+        catch (Exception ex)
+        {
+            // Nicht blockierend: ohne Messung gilt die geschaetzte Hoehe aus dem CSS.
+            Logger.LogWarning(ex, "The tenant settings page could not measure its layout; the estimated height is used.");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (fitted)
+            {
+                await module.InvokeVoidAsync("unfit", tabsHost);
+            }
+
+            await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException ex)
+        {
+            Logger.LogDebug(ex, "The layout helper of the tenant settings page was already gone when the page closed.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not release the layout helper of the tenant settings page.");
+        }
+    }
 
     protected override void OnInitialized()
     {

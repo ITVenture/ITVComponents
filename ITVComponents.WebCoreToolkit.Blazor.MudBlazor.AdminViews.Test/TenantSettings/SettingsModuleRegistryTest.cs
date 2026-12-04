@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using ITVComponents.WebCoreToolkit.Blazor.TenantSettings;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -121,6 +122,60 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSe
 
             Assert.AreEqual(1, registry.Modules.Count, "Enabling a section that is on anyway changes nothing.");
             Assert.IsTrue(Logged(LogLevel.Warning, "'tenant.address' matches no opt-in settings module"));
+        }
+
+        [TestMethod]
+        public void ConfiguredOrder_WinsOverTheRegisteredOne_OthersKeepTheirs()
+        {
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "tenant.address"; m.Order = 100; })
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "billing.subscription"; m.Order = 400; })
+                .RegisterSettingsModule<SectionB>(m => { m.Key = "store.receipt"; m.Order = 800; })
+                .OrderSettingsModule("Store.Receipt", 50)
+                .ConfigureTenantSettings(o => o.ModuleOrder["billing.subscription"] = 100));
+
+            CollectionAssert.AreEqual(new[] { "store.receipt", "billing.subscription", "tenant.address" },
+                registry.Modules.Select(m => m.Key).ToArray(),
+                "Configured values replace the registered ones; equal values are ordered by key.");
+            Assert.AreEqual(800, registry.Find("store.receipt")!.Order, "The registration itself is not changed.");
+            Assert.IsFalse(Logged(LogLevel.Warning, "ModuleOrder"));
+        }
+
+        [TestMethod]
+        public void ConfiguredOrder_BindsFromTheWebPartSection_WithDottedKeys()
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+                {
+                    ["TenantSettings:ModuleOrder:store.receipt"] = "50",
+                    ["TenantSettings:ModuleOrder:TENANT.ADDRESS"] = "900"
+                })
+                .Build();
+            var options = new TenantSettingsOptions();
+            config.GetSection("TenantSettings").Bind(options);
+
+            var registry = Build(s => s
+                .RegisterSettingsModule<SectionA>(m => { m.Key = "tenant.address"; m.Order = 100; })
+                .RegisterSettingsModule<SectionB>(m => { m.Key = "store.receipt"; m.Order = 800; })
+                .ConfigureTenantSettings(o =>
+                {
+                    foreach (var entry in options.ModuleOrder)
+                    {
+                        o.ModuleOrder[entry.Key] = entry.Value;
+                    }
+                }));
+
+            CollectionAssert.AreEqual(new[] { "store.receipt", "tenant.address" }, registry.Modules.Select(m => m.Key).ToArray());
+        }
+
+        [TestMethod]
+        public void OrderEntry_MatchingNothing_IsWarned()
+        {
+            Build(s => s
+                .RegisterSettingsModule<SectionA>(m => m.Key = "tenant.address")
+                .OrderSettingsModule("tenant.adress", 5));
+
+            Assert.IsTrue(Logged(LogLevel.Warning, "ModuleOrder entry 'tenant.adress' matches no registered settings module"));
         }
 
         [TestMethod]

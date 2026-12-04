@@ -11096,11 +11096,8 @@ Reiter oben (bis `sm`) und die Icon-Leiste (`xs`) bleiben MudBlazor-Standard.
   bekommt der Inhalt die volle Breite; breite Tabellen scrollen im Reiter.
 - **Linksbündig:** Titel und Icons stehen linksbündig, die Icons in einer Spalte. Reiter ohne Icon rücken ihren Text in
   dieselbe Spalte. Lange Titel brechen um, die Leiste ist höchstens `18rem` breit.
-- **Leiste läuft mit:** `position: sticky` unterhalb der App-Leiste. Gibt es mehr Reiter, als in die Höhe passen,
-  scrollt die Leiste selbst. Die Seite scrollt weiter als Ganzes, keine verschachtelte Scrollfläche im Inhalt.
-  Abstand nach oben: `--itv-tenant-settings-offset` (Vorgabe `var(--mud-appbar-height) + 8px`). Ein Host mit
-  zusätzlicher fester Kopfzeile setzt die Variable z. B. im eigenen CSS:
-  `:root { --itv-tenant-settings-offset: 120px; }`.
+- **Leiste läuft mit:** `position: sticky` unterhalb der App-Leiste. **Ersetzt durch §137** (Seite füllt das Fenster,
+  Leiste und Inhalt scrollen getrennt).
 - **Abstand:** Inhalt `px-6 py-4`, Reiter mit etwas mehr Innenabstand. Der Innenabstand des Inhalts hat bisher nie
   gewirkt: `PanelClass` ist kein Parameter von `MudTabs` (MudBlazor 9, Analyzer-Warnung MUD0002) und landete als
   HTML-Attribut am Wurzelelement. Richtig ist `TabPanelsClass`. Andere Ansichten verwenden noch `PanelClass` und sind
@@ -11175,3 +11172,45 @@ flach. `HierarchyOnboardingHandler` nimmt optional `IPermissionScope` an.
 Ebene als Vorgabe mit Hinweis auf den Standard, Pflicht ohne oberste Ebene mit Vorwahl, ohne eigene Mandanten gesperrt.
 Den Aufbau der Liste und die Prüfung des Elternmandanten im Handler deckt kein Test ab: Für `HierarchyOnboardingHandler`
 gibt es keine Testumgebung mit Identity, und `ChildTenantsWith` läuft über Prozeduren, die InMemory nicht kennt.
+
+## 137. Mandanten-Einstellungen füllen das Fenster; Leiste und Inhalt scrollen getrennt — **kein Schema-Change, nur Darstellung; ersetzt die mitlaufende Leiste aus §134**
+
+Mit Reitern links (ab `md`) scrollte bisher die ganze Seite. Beim Wechsel zwischen einem kurzen und einem langen Reiter
+änderte sich die Seitenhöhe, und die Seite sprang. Jetzt reicht der Reiter-Container von seiner Oberkante bis an den
+unteren Fensterrand (`100dvh`). Die Leiste und der Inhalt haben je eine eigene Scrollleiste. Die Seite selbst steht still.
+
+- **Oberkante:** Das Modul `tenant-settings.js` (AdminViews, `_content/…/tenant-settings.js`) misst, wo der Container
+  beginnt (App-Leiste, Seitentitel, Abstände des Hosts). Es folgt Änderungen der Fenstergrösse und des Seitenkörpers
+  und setzt `--itv-tenant-settings-measured`. `TenantSettingsView` lädt es nach dem ersten Zeichnen und gibt es beim
+  Verlassen frei. Schlägt das fehl, wird es protokolliert, und es gilt eine Schätzung (App-Leiste + 5rem).
+- **Übersteuern:** `--itv-tenant-settings-offset` setzt die Oberkante fest und geht der Messung vor.
+  `--itv-tenant-settings-bottom` ist der Abstand zum unteren Rand (Vorgabe 16px). Mindesthöhe 20rem.
+- **Leiste:** Die Leiste scrollt selbst. Ihr Inhalt behält die volle Höhe, deshalb zeigt `MudTabs` keine eigenen
+  Blätter-Knöpfe.
+- Reiter oben (bis `sm`) und die Icon-Leiste (`xs`) sind unverändert, die Seite scrollt dort wie bisher.
+
+**Im Host prüfen:** Auswahllisten und Datumsfelder in einem gescrollten Reiter öffnen an der richtigen Stelle
+(MudBlazor-Popover in einer inneren Scrollfläche).
+
+**Tests:** `TenantSettingsViewTest`: Container und eigenes Element je Reiter. Die Messung selbst läuft nur im Browser.
+
+## 138. Reihenfolge der Reiter per Konfiguration — **kein Schema-Change, additiv**
+
+Neu `TenantSettingsOptions.ModuleOrder` (Key → Position), im WebPart von AdminViews:
+
+```json
+"TenantSettings": {
+  "Activate": true,
+  "ModuleOrder": { "store.receipt": 50, "account.mytenants": 150, "billing.subscription": 120 }
+}
+```
+
+Im Code: `services.OrderSettingsModule("store.receipt", 50)`. Ein Eintrag ersetzt die `Order`, die das Modul bei der
+Registrierung mitgegeben hat. Weicht die Konfiguration davon ab, gewinnt sie. Nicht genannte Reiter behalten ihre
+registrierte `Order`; bei gleichem Wert entscheidet der Key. Die Registrierung selbst bleibt unverändert
+(`SettingsModuleDescriptor.Order`). Keys gelten ohne Rücksicht auf Gross-/Kleinschreibung. Ein Key ohne registrierten
+Reiter steht beim Start als Warnung im Log. Mehrere Quellen (Konfiguration, Code) ergänzen sich; bei gleichem Key gilt
+die zuletzt angewandte.
+
+**Tests:** `SettingsModuleRegistryTest`: Konfiguration gewinnt, andere behalten ihre Position; Binden aus dem Abschnitt
+mit Keys, die Punkte enthalten; Warnung bei unbekanntem Key.

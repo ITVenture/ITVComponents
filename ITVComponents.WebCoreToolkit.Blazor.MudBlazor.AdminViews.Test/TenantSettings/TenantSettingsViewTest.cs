@@ -80,6 +80,17 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.TenantSe
         }
 
         [TestMethod]
+        public void Section_SitsInItsOwnFullWidthElement_InsideTheFillingContainer()
+        {
+            TwoSections();
+            var cut = RenderView();
+
+            Assert.AreEqual(1, cut.FindAll("div.itv-tenant-settings").Count);
+            var section = cut.Find(".itv-tenant-settings-section");
+            Assert.IsNotNull(section.QuerySelector(".section-a"), "The tab content is wrapped, whatever its root elements.");
+        }
+
+        [TestMethod]
         public void SectionTheUserMayNotSee_IsLeftOut()
         {
             TwoSections();

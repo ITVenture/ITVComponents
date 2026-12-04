@@ -1,10 +1,13 @@
-/* Mandanten-Einstellungen (Leitfaden §134). Nur die Darstellung mit Reitern links (ab md) wird angepasst;
+/* Mandanten-Einstellungen (Leitfaden §134, §137). Nur die Darstellung mit Reitern links (ab md) wird angepasst;
    Reiter oben (compact) und die Icon-Leiste (xs) bleiben MudBlazor-Standard.
-   Der Host kann den Abstand der mitlaufenden Leiste zum oberen Rand setzen:
-   --itv-tenant-settings-offset (Vorgabe: Hoehe der MudAppBar + 8px). */
+
+   Reiter links: Der Reiter-Container reicht von seiner Oberkante bis an den unteren Fensterrand. Leiste und Inhalt
+   scrollen je fuer sich, die Seite selbst steht still, auch beim Wechsel des Reiters. Die Oberkante misst
+   tenant-settings.js (--itv-tenant-settings-measured). Der Host kann sie fest setzen: --itv-tenant-settings-offset.
+   Ohne beides gilt eine Schaetzung (App-Leiste + Seitentitel). --itv-tenant-settings-bottom: Abstand nach unten. */
 
 .itv-tenant-settings {
-    --itv-tenant-settings-top: var(--itv-tenant-settings-offset, calc(var(--mud-appbar-height, 64px) + 8px));
+    --itv-tenant-settings-top: var(--itv-tenant-settings-offset, var(--itv-tenant-settings-measured, calc(var(--mud-appbar-height, 64px) + 5rem)));
 }
 
 /* Jeder Reiter hat genau ein Wurzelelement und bekommt die volle Breite; min-width: 0, damit breite Tabellen im
@@ -14,14 +17,25 @@
     min-width: 0;
 }
 
-/* Leiste bleibt beim Scrollen der Seite stehen; mehr Reiter als Hoehe: eigene Scrollleiste. */
+.itv-tenant-settings-vertical {
+    height: calc(100dvh - var(--itv-tenant-settings-top) - var(--itv-tenant-settings-bottom, 16px));
+    min-height: 20rem;
+}
+
+.itv-tenant-settings-vertical ::deep .mud-tabs {
+    height: 100%;
+}
+
+/* Leiste: eigene Scrollleiste. Der Inhalt der Leiste behaelt seine volle Hoehe, so sieht MudTabs keinen Ueberlauf
+   und zeigt keine eigenen Blaetter-Knoepfe. */
 .itv-tenant-settings-vertical ::deep .mud-tabs-tabbar {
-    position: sticky;
-    top: var(--itv-tenant-settings-top);
-    align-self: flex-start;
     flex: 0 0 auto;
     max-width: 18rem;
-    max-height: calc(100vh - var(--itv-tenant-settings-top) - 16px);
+    overflow-y: auto;
+}
+
+/* Inhalt: eigene Scrollleiste. */
+.itv-tenant-settings-vertical ::deep .mud-tabs-panels {
     overflow-y: auto;
 }
 

@@ -81,6 +81,10 @@ public static class WebPartInit
             o.Activate |= tenantSettings.Activate;
             o.DisabledModules.AddRange(tenantSettings.DisabledModules ?? new List<string>());
             o.EnabledModules.AddRange(tenantSettings.EnabledModules ?? new List<string>());
+            foreach (var entry in tenantSettings.ModuleOrder ?? new Dictionary<string, int>())
+            {
+                o.ModuleOrder[entry.Key] = entry.Value;
+            }
         });
 
         // Client-side assets emitted by the host's single <ITVentureReferences />.
