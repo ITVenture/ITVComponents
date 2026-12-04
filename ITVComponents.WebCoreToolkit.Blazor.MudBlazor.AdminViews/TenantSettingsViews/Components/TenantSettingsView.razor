@@ -35,8 +35,11 @@ else
         else
         {
             var index = IndexOf(visible);
-            @* mb-6: Abstand zum unteren Displayrand fuer die Speichern-Knoepfe der Reiter (siehe Onboarding-Admin). *@
-            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4" Class="mb-6"
+            @* mb-6: Abstand zum unteren Displayrand fuer die Speichern-Knoepfe der Reiter (siehe Onboarding-Admin).
+               Reiter links (ab md): Leiste linksbuendig und mitlaufend, mehr Abstand zum Inhalt (TenantSettingsView.razor.css);
+               Reiter oben bleiben wie sie sind. *@
+            <div class="@(compact ? "itv-tenant-settings" : "itv-tenant-settings itv-tenant-settings-vertical")">
+            <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="@(compact ? "pa-4" : "px-6 py-4")" Class="mb-6"
                      KeepPanelsAlive="false" Position="@(compact ? Position.Top : Position.Left)"
                      ActivePanelIndex="index" ActivePanelIndexChanged="@(i => Select(visible, i))">
                 @foreach (var module in visible)
@@ -45,18 +48,23 @@ else
                     <MudTabPanel @key="module.Key" Text="@(narrow && module.Icon is not null ? null : title)"
                                  ToolTip="@title" Icon="@module.Icon" ID="@module.Key">
                         <CascadingValue Value="@(new TenantSettingsContext(module.Key, narrow, tenantName))">
-                            <SettingsSectionBoundary SectionKey="@module.Key">
-                                <ChildContent>
-                                    <DynamicComponent Type="@module.ComponentType" />
-                                </ChildContent>
-                                <ErrorContent>
-                                    <MudAlert Severity="Severity.Error">@L["TenantSettings_SectionFailed"]</MudAlert>
-                                </ErrorContent>
-                            </SettingsSectionBoundary>
+                            @* Ein Wurzelelement je Reiter: das aktive Panel ist display:contents in einer Flex-Zeile (Reiter
+                               links), mehrere Wurzelelemente einer Komponente stuenden sonst nebeneinander. *@
+                            <div class="itv-tenant-settings-section">
+                                <SettingsSectionBoundary SectionKey="@module.Key">
+                                    <ChildContent>
+                                        <DynamicComponent Type="@module.ComponentType" />
+                                    </ChildContent>
+                                    <ErrorContent>
+                                        <MudAlert Severity="Severity.Error">@L["TenantSettings_SectionFailed"]</MudAlert>
+                                    </ErrorContent>
+                                </SettingsSectionBoundary>
+                            </div>
                         </CascadingValue>
                     </MudTabPanel>
                 }
             </MudTabs>
+            </div>
         }
     </EntityChangeRefresher>
 }

@@ -11084,3 +11084,27 @@ Resource. `ExternalServiceAdminHandlerAccessTest`: ManageCredentials sieht die D
 ändert keine Definition, keinen Parameter und keine Plattform-Zeile. Lesen allein erlaubt keine Zugangsdaten.
 Verbindungsstand und Herkunft (eigen, von oben über das Repository, keins; Fehler der Auflösung = nicht verbunden). Die
 echte Baum-Auflösung prüft der Test nicht (InMemory kennt die Baum-Sicht nicht), nur dass der Handler ihr folgt.
+
+## 134. Mandanten-Einstellungen: Reiterleiste links mitlaufend, Inhalt in voller Breite — **kein Schema-Change, nur Darstellung**
+
+Quelle: `docs/ISSUE-MiniStore-TenantSettings-Layout.md`. Betrifft nur `TenantSettingsView` mit Reitern links (ab `md`).
+Reiter oben (bis `sm`) und die Icon-Leiste (`xs`) bleiben MudBlazor-Standard.
+
+- **Ein Wurzelelement je Reiter:** Der Inhalt jedes Reiters liegt jetzt in `<div class="itv-tenant-settings-section">`
+  (`flex: 1 1 auto; min-width: 0`). Das aktive Panel von `MudTabs` ist `display: contents` in einer Flex-Zeile. Eine
+  Komponente mit mehreren Wurzelelementen stand deshalb mit Reitern links nebeneinander statt untereinander. Jetzt
+  bekommt der Inhalt die volle Breite; breite Tabellen scrollen im Reiter.
+- **Linksbündig:** Titel und Icons stehen linksbündig, die Icons in einer Spalte. Reiter ohne Icon rücken ihren Text in
+  dieselbe Spalte. Lange Titel brechen um, die Leiste ist höchstens `18rem` breit.
+- **Leiste läuft mit:** `position: sticky` unterhalb der App-Leiste. Gibt es mehr Reiter, als in die Höhe passen,
+  scrollt die Leiste selbst. Die Seite scrollt weiter als Ganzes, keine verschachtelte Scrollfläche im Inhalt.
+  Abstand nach oben: `--itv-tenant-settings-offset` (Vorgabe `var(--mud-appbar-height) + 8px`). Ein Host mit
+  zusätzlicher fester Kopfzeile setzt die Variable z. B. im eigenen CSS:
+  `:root { --itv-tenant-settings-offset: 120px; }`.
+- **Abstand:** Inhalt `px-6 py-4`, Reiter mit etwas mehr Innenabstand. Der Innenabstand des Inhalts hat bisher nie
+  gewirkt: `PanelClass` ist kein Parameter von `MudTabs` (MudBlazor 9, Analyzer-Warnung MUD0002) und landete als
+  HTML-Attribut am Wurzelelement. Richtig ist `TabPanelsClass`. Andere Ansichten verwenden noch `PanelClass` und sind
+  hier nicht angefasst.
+
+Umsetzung als isoliertes CSS (`TenantSettingsView.razor.css`). Es kommt über das Bundle der Anwendung
+(`<Anwendung>.styles.css`) an, wie das schon vorhandene CSS des Code-Editors in AdminViews.

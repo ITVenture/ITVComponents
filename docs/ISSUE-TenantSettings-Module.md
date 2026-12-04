@@ -217,6 +217,8 @@ services.RegisterSettingsModule<StoreReceiptSettings>(m =>
 - Eine Ausnahme im Reiter reisst die Seite nicht mit: Sie wird protokolliert, der Reiter zeigt einen Hinweis.
 - Gleiche Komponente unter gleichem Key zweimal angemeldet: Leerlauf. Andere Komponente unter bekanntem Key: der erste
   gewinnt, Fehler im Log.
+- Der Inhalt bekommt die volle Breite des Reiters. Wie viele Wurzelelemente die Komponente hat, spielt keine Rolle;
+  die Seite packt sie in ein eigenes Element (§134). Eine eigene Hülle um mehrere Wurzelelemente ist nicht mehr nötig.
 
 ### 4. Bisherige Seite der Anwendung zur Hülle machen
 
@@ -246,6 +248,10 @@ Den Inhalt in die Reiter-Komponente verschieben, die Seite behält Route, Titel 
   gewünscht: in `DisabledModules` aufnehmen.
 
 ### 6. Im Host prüfen
+
+- Reiter links (ab `md`): Leiste bleibt beim Scrollen eines langen Reiters stehen. Hat der Host über der MudAppBar
+  noch eine feste Kopfzeile, `--itv-tenant-settings-offset` setzen (§134). Kommt das Layout gar nicht an, fehlt in der
+  Host-Seite das Bundle `<Anwendung>.styles.css`.
 
 - `/TenantSettings` mit und ohne `Activate`; Deep-Link auf einen Reiter; Reiterwechsel ändert die Adresse.
 - Alte Routen: leiten um, wenn aktiv; bei abgeschaltetem Reiter bleibt die alte Seite stehen.

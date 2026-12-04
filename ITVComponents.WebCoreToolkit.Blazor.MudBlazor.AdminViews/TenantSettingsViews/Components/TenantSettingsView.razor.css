@@ -1,0 +1,51 @@
+/* Mandanten-Einstellungen (Leitfaden §134). Nur die Darstellung mit Reitern links (ab md) wird angepasst;
+   Reiter oben (compact) und die Icon-Leiste (xs) bleiben MudBlazor-Standard.
+   Der Host kann den Abstand der mitlaufenden Leiste zum oberen Rand setzen:
+   --itv-tenant-settings-offset (Vorgabe: Hoehe der MudAppBar + 8px). */
+
+.itv-tenant-settings {
+    --itv-tenant-settings-top: var(--itv-tenant-settings-offset, calc(var(--mud-appbar-height, 64px) + 8px));
+}
+
+/* Jeder Reiter hat genau ein Wurzelelement und bekommt die volle Breite; min-width: 0, damit breite Tabellen im
+   Reiter scrollen, statt die Seite zu sprengen. */
+.itv-tenant-settings-section {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Leiste bleibt beim Scrollen der Seite stehen; mehr Reiter als Hoehe: eigene Scrollleiste. */
+.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar {
+    position: sticky;
+    top: var(--itv-tenant-settings-top);
+    align-self: flex-start;
+    flex: 0 0 auto;
+    max-width: 18rem;
+    max-height: calc(100vh - var(--itv-tenant-settings-top) - 16px);
+    overflow-y: auto;
+}
+
+/* Lange Titel brechen um, statt die Leiste zu verbreitern. */
+.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar-content {
+    white-space: normal;
+}
+
+.itv-tenant-settings-vertical ::deep .mud-tabs-tabbar-wrapper {
+    width: 100%;
+}
+
+/* Linksbuendig, Icons in einer Spalte, etwas mehr Luft zwischen den Reitern. */
+.itv-tenant-settings-vertical ::deep .mud-tab {
+    justify-content: flex-start;
+    text-align: start;
+    padding: 10px 16px;
+}
+
+.itv-tenant-settings-vertical ::deep .mud-tab .mud-tab-icon-text {
+    flex-shrink: 0;
+}
+
+/* Reiter ohne Icon: Text in der Spalte der anderen Titel (Icon 1.5rem + 8px Abstand). */
+.itv-tenant-settings-vertical ::deep .mud-tab:not(:has(.mud-icon-root)) {
+    padding-inline-start: calc(16px + 1.5rem + 8px);
+}
