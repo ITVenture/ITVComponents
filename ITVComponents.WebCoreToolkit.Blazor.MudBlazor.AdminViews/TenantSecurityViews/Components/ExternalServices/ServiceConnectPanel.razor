@@ -20,19 +20,25 @@ else if (details is null)
 else
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
-        @if (details.IsConnected)
+        @switch (details.ConnectionSource)
         {
-            <MudChip T="string" Color="Color.Success" Size="Size.Small">Connected</MudChip>
-            <MudText Typo="Typo.body2"><em>To disconnect, revoke the token below.</em></MudText>
+            case ExternalServiceConnectionSource.Own:
+                <MudChip T="string" Color="Color.Success" Size="Size.Small">Connected</MudChip>
+                <MudText Typo="Typo.body2"><em>Own login. To disconnect, revoke the token below.</em></MudText>
+                break;
+            case ExternalServiceConnectionSource.Inherited:
+                <MudChip T="string" Color="Color.Info" Size="Size.Small" Icon="@Icons.Material.Filled.CallReceived">Connected from above</MudChip>
+                <MudText Typo="Typo.body2"><em>@InheritedText</em></MudText>
+                break;
+            default:
+                <MudChip T="string" Color="Color.Warning" Size="Size.Small">Not connected</MudChip>
+                break;
         }
-        else
+        @* Auch bei einem Login von oben: ein eigenes hinzuzufuegen bleibt moeglich, es geht dann vor. *@
+        @if (CanWrite && details.ConnectionSource != ExternalServiceConnectionSource.Own)
         {
-            <MudChip T="string" Color="Color.Warning" Size="Size.Small">Not connected</MudChip>
-            @if (CanWrite)
-            {
-                <MudButton StartIcon="@Icons.Material.Filled.Link" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small"
-                           OnClick="Connect">Connect</MudButton>
-            }
+            <MudButton StartIcon="@Icons.Material.Filled.Link" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small"
+                       OnClick="Connect">@(details.ConnectionSource == ExternalServiceConnectionSource.Inherited ? "Add own login" : "Connect")</MudButton>
         }
     </MudStack>
 }
@@ -43,6 +49,10 @@ else
 
     private ExternalServiceDetailsViewModel? details;
     private bool loading = true;
+
+    private string InheritedText => Handler.SupportsCredentialInheritance
+        ? "The login of a parent tenant or of the platform is used. An own login takes precedence."
+        : "The login of the platform is used. An own login takes precedence.";
 
     protected override async Task OnInitializedAsync()
     {

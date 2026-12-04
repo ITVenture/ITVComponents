@@ -466,22 +466,51 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.External
         }
 
         [TestMethod]
-        public async Task AnAuthorizationCodeService_IsConnectedForTheTenantWithAToken_NotForEveryTenant()
+        public async Task AnAuthorizationCodeService_IsConnected_AsTheRuntimeResolvesIt()
         {
             using (var db = world.Inspect())
             {
+                // Die eigene Zeile ist widerrufen, die fremde nicht: der alte Stand haette "verbunden" gemeldet, sobald
+                // irgendeine Zeile gilt. Massgeblich ist jetzt, was das Repository fuer den Mandanten aufloest - im Baum
+                // auch eine vererbte Zeile eines Vorfahren, sonst die Plattform-Zeile, falls erlaubt.
                 db.ExternalOAuthServices.Single(n => n.OAuthServiceId == world.GlobalServiceId).AuthenticationType =
                     ExternalServiceAuthenticationType.OAuthAuthorizationFlow;
                 db.ExternalOAuthServiceTenantLogins.Single(n => n.ExternalOAuthServiceTenantLoginId == world.OwnLoginId).Revoked = true;
                 db.SaveChanges();
             }
 
-            Assert.IsFalse((await world.Handler(Own, ManageCredentials).GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected,
-                "The foreign tenant's token does not connect the own tenant.");
-            Assert.IsTrue((await world.Handler(Foreign, ManageCredentials).GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected);
+            var asked = new List<string>();
+            var inherited = (await world.Handler(Own, Tokens(name => { asked.Add(name); return new TranslatedTokenResponse { AccessToken = "inherited" }; }), ManageCredentials)
+                .GetDetailsAsync(Caller, world.GlobalServiceId))!;
+            Assert.IsTrue(inherited.IsConnected, "A token the runtime resolves (e.g. inherited from a parent) connects.");
+            Assert.AreEqual(ExternalServiceConnectionSource.Inherited, inherited.ConnectionSource, "Without an own login, it comes from above.");
+            string expectedName;
+            using (var db = world.Inspect())
+            {
+                var service = db.ExternalOAuthServices.Single(n => n.OAuthServiceId == world.GlobalServiceId);
+                expectedName = string.IsNullOrEmpty(service.CalculatedUniqueServiceName) ? service.UniqueConnectionName : service.CalculatedUniqueServiceName;
+            }
+
+            CollectionAssert.AreEqual(new[] { expectedName }, asked, "The repository is asked for this very service.");
+
+            // Der fremde Mandant hat eine eigene, gueltige Zeile: die gilt, ohne das Repository zu fragen (es wuerde werfen).
+            var own = (await world.Handler(Foreign, ManageCredentials).GetDetailsAsync(Caller, world.GlobalServiceId))!;
+            Assert.AreEqual(ExternalServiceConnectionSource.Own, own.ConnectionSource);
+            Assert.IsTrue(own.IsConnected);
+
+            Assert.AreEqual(ExternalServiceConnectionSource.None, (await world.Handler(Own, Tokens(_ => null), ManageCredentials)
+                .GetDetailsAsync(Caller, world.GlobalServiceId))!.ConnectionSource);
+            Assert.IsFalse((await world.Handler(Own, Tokens(_ => null), ManageCredentials)
+                .GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected, "No resolved token, not connected - whatever other tenants have.");
+            Assert.IsFalse((await world.Handler(Own, Tokens(_ => new TranslatedTokenResponse()), ManageCredentials)
+                .GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected, "An emptied token (revoked) does not connect.");
+            Assert.IsFalse((await world.Handler(Own, Tokens(_ => throw new InvalidOperationException("unknown")), ManageCredentials)
+                .GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected, "A failing resolution shows not connected.");
             Assert.IsTrue((await world.Handler(Own, View, "Sysadmin").GetDetailsAsync(Caller, world.GlobalServiceId))!.IsConnected,
                 "A sysadmin sees whether anybody is connected.");
         }
+
+        private static Func<string, TranslatedTokenResponse?> Tokens(Func<string, TranslatedTokenResponse?> tokens) => tokens;
 
         private static ExternalOAuthServiceViewModel Rename(int id, string name) => new()
         {
@@ -520,6 +549,15 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.External
                 db.ShowAllTenants = true;
                 db.HideGlobals = false;
                 return db;
+            }
+
+            /// <summary>Wie <see cref="Handler(string?, string[])"/>, das Repository loest Tokens ueber <paramref name="tokens"/> auf.</summary>
+            public ExternalServiceTestHandler Handler(string? tenant, Func<string, TranslatedTokenResponse?> tokens, params string[] permissions)
+            {
+                var services = PermissionEnvironment.WithPermissions(permissions);
+                var repository = (FakeSecurityRepository)services.GetService(typeof(ITVComponents.WebCoreToolkit.Security.ISecurityRepository))!;
+                repository.BufferedTokens = tokens;
+                return new ExternalServiceTestHandler(new Factory(this, tenant), services, repository);
             }
 
             public ExternalServiceTestHandler Handler(string? tenant, params string[] permissions)

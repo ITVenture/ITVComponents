@@ -96,6 +96,19 @@ public sealed class ExternalServiceCredentialSaveResult
     public static ExternalServiceCredentialSaveResult Failed(string error) => new() { Error = error };
 }
 
+/// <summary>Woher das Login kommt, das fuer den aktuellen Mandanten gilt (Leitfaden §133.1).</summary>
+public enum ExternalServiceConnectionSource
+{
+    /// <summary>Kein gueltiges Login.</summary>
+    None,
+
+    /// <summary>Die eigene Zeile des Mandanten.</summary>
+    Own,
+
+    /// <summary>Von oben: die vererbte Zeile eines uebergeordneten Mandanten oder die der Plattform.</summary>
+    Inherited
+}
+
 public sealed class ExternalServiceDetailsViewModel
 {
     public int OAuthServiceId { get; set; }
@@ -109,7 +122,14 @@ public sealed class ExternalServiceDetailsViewModel
     public string? Scope { get; set; }
     public bool Global { get; set; }
     public string RedirectUri { get; set; } = string.Empty;
+    /// <summary>
+    /// Authorization-Code: ob ein gueltiges Login gilt. Fuer einen Sysadmin der Gesamtstand (irgendeine Zeile), sonst das, was
+    /// der aktuelle Mandant zur Laufzeit bekaeme. Andere Typen: immer true.
+    /// </summary>
     public bool IsConnected { get; set; }
+
+    /// <summary>Authorization-Code: woher das Login kommt, das fuer den aktuellen Mandanten gilt.</summary>
+    public ExternalServiceConnectionSource ConnectionSource { get; set; }
     public KeyValuePair<string, string>[] TokenRequestParameters { get; set; } = Array.Empty<KeyValuePair<string, string>>();
 }
 

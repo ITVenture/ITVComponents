@@ -62,6 +62,10 @@ else
                     @if (details.IsConnected)
                     {
                         <MudChip T="string" Color="Color.Success" Size="Size.Small">Connected</MudChip>
+                        @if (details.ConnectionSource == ExternalServiceConnectionSource.Inherited)
+                        {
+                            <MudText Typo="Typo.caption"><em>for this tenant via a parent tenant or the platform</em></MudText>
+                        }
                     }
                     else
                     {
@@ -75,15 +79,16 @@ else
     @if (details.AuthenticationType == ExternalServiceAuthenticationType.OAuthAuthorizationFlow)
     {
         <MudStack Row="true" Class="mt-3" Spacing="2">
-            @if (!details.IsConnected)
+            @if (details.ConnectionSource != ExternalServiceConnectionSource.Own)
             {
+                @* Auch bei einem Login von oben: der Mandant kann ein eigenes hinzufuegen, das dann vorgeht. *@
                 <MudButton StartIcon="@Icons.Material.Filled.Link" Color="Color.Primary" Variant="Variant.Filled" OnClick="StartAuthorizeFlow">
-                    Start authorize flow
+                    @(details.ConnectionSource == ExternalServiceConnectionSource.Inherited ? "Add own login" : "Start authorize flow")
                 </MudButton>
             }
             else
             {
-                <MudText Typo="Typo.body2"><em>To revoke this connection, open the Tenant logins tab.</em></MudText>
+                <MudText Typo="Typo.body2"><em>To revoke this connection, open the Credentials tab.</em></MudText>
             }
         </MudStack>
     }

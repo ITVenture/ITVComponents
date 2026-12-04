@@ -66,6 +66,9 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.External
     {
         public Permission[]? PermissionsForLabels { get; set; }
 
+        /// <summary>Antwort auf GetBufferedToken je Dienstname; ohne Vorgabe wirft der Aufruf wie bisher.</summary>
+        public Func<string, TranslatedTokenResponse?>? BufferedTokens { get; set; }
+
         public bool IsAuthenticated(string[] userLabels, string userAuthenticationType) => true;
 
         public bool IsAuthenticated(string[] userLabels, string forScope, string userAuthenticationType) => true;
@@ -123,6 +126,12 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test.External
         public void PrepareExternalServiceConnect(OAuthState oAuthState) => throw new NotImplementedException();
         public OAuthState GetOAuthRequest(string connectionName, string state) => throw new NotImplementedException();
         public void StoreExternalServiceToken(string connectionName, TranslatedTokenResponse token) => throw new NotImplementedException();
-        public TranslatedTokenResponse GetBufferedToken(string connectionName, bool forRevoke, bool throwIfNull, out ExternalServiceConnection connectionInfo, out Action<TranslatedTokenResponse> updateToken) => throw new NotImplementedException();
+        public TranslatedTokenResponse GetBufferedToken(string connectionName, bool forRevoke, bool throwIfNull, out ExternalServiceConnection connectionInfo, out Action<TranslatedTokenResponse> updateToken)
+        {
+            if (BufferedTokens == null) throw new NotImplementedException();
+            connectionInfo = null!;
+            updateToken = _ => { };
+            return BufferedTokens(connectionName)!;
+        }
     }
 }

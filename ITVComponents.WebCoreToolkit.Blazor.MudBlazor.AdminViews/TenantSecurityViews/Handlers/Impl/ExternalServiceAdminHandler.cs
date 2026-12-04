@@ -428,6 +428,25 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
     }
 
     /// <summary>
+    /// Whether the current tenant has a usable token for the service, resolved the way the runtime resolves it (own row,
+    /// nearest inheritable row up the tenant tree, platform row if the definition allows it).
+    /// </summary>
+    private bool HasEffectiveToken(TExternalOAuthService entity)
+    {
+        var name = string.IsNullOrEmpty(entity.CalculatedUniqueServiceName) ? entity.UniqueConnectionName : entity.CalculatedUniqueServiceName;
+        try
+        {
+            var token = secRepo.GetBufferedToken(name, false, false, out _, out _);
+            return !string.IsNullOrEmpty(token?.AccessToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The connection state of external service {OAuthServiceId} ('{ServiceName}') could not be resolved; it is shown as not connected.", entity.OAuthServiceId, name);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Whether ClientId belongs to the DEFINITION for this type: the app's client (authorization code) or the header name
     /// (api key). For the other types it is the account's user and belongs to the credentials.
     /// </summary>
@@ -454,13 +473,25 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
         }
 
         var serviceDef = entity.ToServiceDefinition<TTenant, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin>(true);
-        // Der Kontext laeuft mit ShowAllTenants: ohne Einschraenkung waere ein globaler Dienst fuer jeden Mandanten
-        // "verbunden", sobald irgendein Mandant ein Token hat. Ein Sysadmin sieht weiterhin den Gesamtstand.
-        var sysAdmin = IsSysAdmin();
-        var currentTenantId = db.CurrentTenantId;
-        var isConnected = entity.AuthenticationType != ExternalServiceAuthenticationType.OAuthAuthorizationFlow
-            || await db.ExternalOAuthServiceTenantLogins.AnyAsync(l => l.OAuthServiceId == oauthServiceId && !l.Revoked
-                                                                       && (sysAdmin || l.TenantId == currentTenantId));
+        // Herkunft fuer den aktuellen Mandanten: die eigene Zeile, sonst was die Laufzeit aufloest (die naechste vererbte
+        // Zeile im Baum, sonst die der Plattform, falls der Dienst es erlaubt). Der Kontext hier laeuft mit ShowAllTenants
+        // und kennt diese Regel nicht, darum fragt der Handler fuer "von oben" das Repository.
+        // Ein Sysadmin sieht beim Verbindungsstand weiterhin den Gesamtstand (irgendeine Zeile mit gueltigem Login).
+        var source = ExternalServiceConnectionSource.None;
+        var isConnected = true;
+        if (entity.AuthenticationType == ExternalServiceAuthenticationType.OAuthAuthorizationFlow)
+        {
+            var currentTenantId = db.CurrentTenantId;
+            var ownLogin = currentTenantId != null
+                           && await db.ExternalOAuthServiceTenantLogins.AnyAsync(l => l.OAuthServiceId == oauthServiceId && l.TenantId == currentTenantId
+                                                                                     && !l.Revoked && l.Token != null && l.Token != "" && l.Token != "{}");
+            source = ownLogin ? ExternalServiceConnectionSource.Own
+                : HasEffectiveToken(entity) ? ExternalServiceConnectionSource.Inherited
+                : ExternalServiceConnectionSource.None;
+            isConnected = IsSysAdmin()
+                ? await db.ExternalOAuthServiceTenantLogins.AnyAsync(l => l.OAuthServiceId == oauthServiceId && !l.Revoked)
+                : source != ExternalServiceConnectionSource.None;
+        }
 
         return new ExternalServiceDetailsViewModel
         {
@@ -476,6 +507,7 @@ public class ExternalServiceAdminHandler<TContext, TTenant, TUserId, TUser, TRol
             Global = entity.Global,
             RedirectUri = serviceDef.RedirectUri(),
             IsConnected = isConnected,
+            ConnectionSource = source,
             TokenRequestParameters = serviceDef.TokenRequestParameters
         };
     }

@@ -11038,7 +11038,8 @@ die Seite eine Hülle mit `SettingsModuleRedirect`.
 Token-Parameter, Testanfragen, Plattform-Zugänge. Neu ist der Kunden-Reiter `connectivity.credentials` mit eigener Seite
 `/Connectivity/Credentials`. Er zeigt die Dienste, die der Mandant sieht (eigene und globale), und je Dienst nur:
 
-- bei Authorization-Code den Verbindungsstand und „Connect" (OAuth-Anmeldung, Rücksprung wie bisher über den Callback),
+- bei Authorization-Code den Verbindungsstand samt Herkunft (eigenes Login oder von oben) und „Connect" bzw. „Add own
+  login" (OAuth-Anmeldung, Rücksprung wie bisher über den Callback),
 - die Zugangsdaten-Zeile des eigenen Mandanten: hinterlegen, Token widerrufen, löschen.
 
 Keine Definitionsfelder, keine Token-Parameter, kein Knopf für Plattform-Zugänge.
@@ -11057,13 +11058,25 @@ Zeile des eigenen Mandanten, die Plattform-Zeile weiterhin nur ein Sysadmin. Das
 Mandanten-Admins zugewiesen werden. Wer bisher `Services.Connections.Write` hat, sieht den Reiter ohne Weiteres. Die
 Telerik-Ansicht (MVC) kennt das neue Recht nicht.
 
-**Korrektur Verbindungsstand:** `GetDetailsAsync` meldete einen Authorization-Code-Dienst als verbunden, sobald
-irgendein Mandant ein Token hatte (der Kontext läuft mit `ShowAllTenants`). Jetzt zählt für Nicht-Sysadmins nur die Zeile
-des eigenen Mandanten. Ein Sysadmin sieht wie bisher, ob irgendjemand verbunden ist. Das betrifft auch die Portal-Ansicht.
+**Verbindungsstand und Herkunft:** `GetDetailsAsync` meldete einen Authorization-Code-Dienst als verbunden, sobald
+irgendeine Zeile ein Login hatte (der Kontext läuft mit `ShowAllTenants`). Jetzt gilt für Nicht-Sysadmins, was der
+Mandant zur Laufzeit bekäme: die eigene Zeile, sonst die nächste vererbte eines übergeordneten Mandanten, sonst die der
+Plattform, falls der Dienst es erlaubt. Der Handler fragt dafür `ISecurityRepository.GetBufferedToken` (nur lesen). Ein
+Fehler dort wird protokolliert und als „nicht verbunden" gezeigt. Ein Sysadmin sieht beim Verbindungsstand wie bisher, ob
+irgendjemand verbunden ist.
+
+Neu `ExternalServiceDetailsViewModel.ConnectionSource` (`None`, `Own`, `Inherited`):
+
+- **Kunden-Reiter:** zeigt „Connected from above". Im Baum heisst das: Login eines übergeordneten Mandanten oder der
+  Plattform; flach: der Plattform. Dazu „Add own login". Das eigene Login landet in der Zeile des Mandanten (der Callback
+  schreibt immer dorthin) und geht danach vor.
+- **Portal-Ansicht:** Der Knopf erscheint, solange kein eigenes Login besteht (bisher nur ohne jedes Login). Ein Login von
+  oben wird vermerkt.
 
 Den Aufbau der Anmelde-Adresse teilen sich `ServiceDetailsPanel` und der neue Reiter (`AuthorizeFlowLink`).
 
 **Tests:** `ConnectivitySettingsModulesTest`: Keys, Reihenfolge, Komponenten, Rechte und Features, Titel in der
 Resource. `ExternalServiceAdminHandlerAccessTest`: ManageCredentials sieht die Dienste und pflegt die eigene Zeile,
 ändert keine Definition, keinen Parameter und keine Plattform-Zeile. Lesen allein erlaubt keine Zugangsdaten.
-Verbindungsstand je Mandant.
+Verbindungsstand und Herkunft (eigen, von oben über das Repository, keins; Fehler der Auflösung = nicht verbunden). Die
+echte Baum-Auflösung prüft der Test nicht (InMemory kennt die Baum-Sicht nicht), nur dass der Handler ihr folgt.
