@@ -534,6 +534,43 @@ function fixedContainingBlock(element) {
 }
 
 /**
+ * Eine CSS-Laenge (900px, 75vh, calc(...)) in Pixel - gemessen an einem unsichtbaren Element, damit der Browser
+ * rechnet und nicht dieses Skript. Liefert null, wenn die Laenge nicht gilt.
+ */
+function lengthInPixels(value) {
+    if (!value) {
+        return null;
+    }
+    const probe = document.createElement('div');
+    probe.style.position = 'absolute';
+    probe.style.visibility = 'hidden';
+    probe.style.height = value;
+    if (!probe.style.height) {
+        console.warn('[ITV] Markdown editor: invalid full-screen size ' + value + ', ignored.');
+        return null;
+    }
+    document.body.appendChild(probe);
+    const pixels = probe.getBoundingClientRect().height;
+    probe.remove();
+    return pixels;
+}
+
+/**
+ * Hoehe im Vollbild, IMMER in Pixel an den Editor. Er setzt sie selbst am Wirtselement (ueberschreibt also
+ * jede eigene Angabe dort) und leitet daraus seine Mindesthoehe ab - aus "100%" machte er 100 - 75 = 25px.
+ */
+function applyFullscreenHeight(entry) {
+    if (entry.inPlace) {
+        const wanted = lengthInPixels(entry.fullscreenMinHeight);
+        entry.editor.setHeight(Math.round(Math.max(entry.normalHeightPx, wanted || 0)) + 'px');
+    } else {
+        // position:fixed, box-sizing:border-box: die Hoehe am Wirtselement schliesst seinen Rand ein, also das
+        // ganze Fenster.
+        entry.editor.setHeight(Math.round(window.innerHeight) + 'px');
+    }
+}
+
+/**
  * Vollbild, zwei Arten:
  * - **Ueber das Browserfenster** (der Normalfall): eine CSS-Klasse am Wirtselement, position:fixed. Nicht die
  *   Fullscreen-API des Browsers - die nimmt den Bildschirm, und Dialoge der Seite wie die Bild-Auswahl
@@ -553,11 +590,10 @@ function setFullscreen(entry, on) {
     const host = entry.host;
     if (on) {
         entry.inPlace = fixedContainingBlock(host) !== null;
+        entry.normalHeightPx = host.getBoundingClientRect().height;
         if (entry.inPlace) {
-            const current = host.getBoundingClientRect();
-            entry.savedHostStyle = { minWidth: host.style.minWidth, height: host.style.height };
+            entry.savedMinWidth = host.style.minWidth;
             host.style.minWidth = entry.fullscreenMinWidth;
-            host.style.height = `max(${Math.round(current.height)}px, ${entry.fullscreenMinHeight})`;
             const dialog = host.closest('.mud-dialog');
             if (dialog) {
                 entry.unlockedDialog = { element: dialog, maxWidth: dialog.style.maxWidth };
@@ -571,17 +607,27 @@ function setFullscreen(entry, on) {
     } else {
         host.classList.remove('itv-markdown-fullscreen', 'itv-markdown-fullscreen-inplace');
         document.documentElement.classList.remove('itv-markdown-fullscreen-open');
-        if (entry.savedHostStyle) {
-            host.style.minWidth = entry.savedHostStyle.minWidth;
-            host.style.height = entry.savedHostStyle.height;
-            entry.savedHostStyle = null;
+        if (entry.savedMinWidth !== undefined) {
+            host.style.minWidth = entry.savedMinWidth;
+            entry.savedMinWidth = undefined;
         }
         if (entry.unlockedDialog) {
             entry.unlockedDialog.element.style.maxWidth = entry.unlockedDialog.maxWidth;
             entry.unlockedDialog = null;
         }
     }
-    entry.editor.setHeight(on ? '100%' : entry.height);
+    if (on) {
+        applyFullscreenHeight(entry);
+        // Fenstergroesse aendert sich (Drehen, Groesse ziehen, vh-Angaben): Hoehe nachziehen.
+        entry.onFullscreenResize = () => applyFullscreenHeight(entry);
+        window.addEventListener('resize', entry.onFullscreenResize);
+    } else {
+        if (entry.onFullscreenResize) {
+            window.removeEventListener('resize', entry.onFullscreenResize);
+            entry.onFullscreenResize = null;
+        }
+        entry.editor.setHeight(entry.height);
+    }
     if (entry.fullscreenButton) {
         entry.fullscreenButton.innerHTML = on ? FULLSCREEN_EXIT_ICON : FULLSCREEN_ICON;
         entry.fullscreenButton.setAttribute('aria-pressed', on ? 'true' : 'false');

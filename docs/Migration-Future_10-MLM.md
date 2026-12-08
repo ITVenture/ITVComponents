@@ -11538,3 +11538,17 @@ und der Editor fiel dabei aus dem Fluss, sodass der Dialog schrumpfte.
   - `FullscreenMinHeight`, Vorgabe `75vh` (nie kleiner als die bisherige Höhe).
 
   Über das ganze Fenster gelegt spielen sie keine Rolle.
+
+## 149. Markdown-Editor: Höhe im Vollbild — **kein Schema-Change; Fehlerbehebung zu §147/§148, nur Skript**
+
+**Befund (Test):** Im Vollbild wurde der Editor niedriger statt höher, im Dialog wie ausserhalb.
+- Der Editor setzt seine Höhe selbst am Wirtselement (`setHeight`) und überschrieb damit die Mindesthöhe aus §148.
+- Mit `setHeight('100%')` leitete er seine innere Mindesthöhe aus `parseInt('100%') - 75` ab, also 25px. In einem
+  Dialog ohne feste Höhe bedeutet 100 % aber „so hoch wie der Inhalt“.
+
+**Änderung:** Die Höhe geht immer in Pixel an den Editor.
+- Über dem Fenster: die Fensterhöhe.
+- An Ort und Stelle: `FullscreenMinHeight`, vom Browser in Pixel umgerechnet (`vh`, `px` und `calc()` gehen), nie
+  weniger als die bisherige Höhe. Eine ungültige Angabe wird mit einer Warnung in der Konsole übergangen.
+
+Bei einer Änderung der Fenstergrösse wird die Höhe nachgezogen; beim Verlassen gilt wieder die ursprüngliche.
