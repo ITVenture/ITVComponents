@@ -514,19 +514,73 @@ const FULLSCREEN_EXIT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" ar
     + '<path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>';
 
 /**
- * Vollbild: der Editor legt sich ueber das ganze Browserfenster (nicht die Fullscreen-API des Browsers - die
- * nimmt den Bildschirm, und Dialoge der Seite wie die Bild-Auswahl erschienen dann nicht).
+ * Das naechste Vorfahren-Element, an dem position:fixed haengen bliebe (transform, filter, perspective,
+ * contain, will-change). Ein Mud-Dialog ist so eines: darin wuerde "fixed" nur den Dialog fuellen - und weil
+ * der Editor dabei aus dem Fluss faellt, schrumpft ein inhaltsgrosser Dialog sogar.
+ */
+function fixedContainingBlock(element) {
+    for (let node = element.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+        const style = window.getComputedStyle(node);
+        if ((style.transform && style.transform !== 'none')
+            || (style.filter && style.filter !== 'none')
+            || (style.perspective && style.perspective !== 'none')
+            || (style.backdropFilter && style.backdropFilter !== 'none')
+            || /paint|layout|strict|content/.test(style.contain || '')
+            || /transform|perspective|filter/.test(style.willChange || '')) {
+            return node;
+        }
+    }
+    return null;
+}
+
+/**
+ * Vollbild, zwei Arten:
+ * - **Ueber das Browserfenster** (der Normalfall): eine CSS-Klasse am Wirtselement, position:fixed. Nicht die
+ *   Fullscreen-API des Browsers - die nimmt den Bildschirm, und Dialoge der Seite wie die Bild-Auswahl
+ *   erschienen dann nicht.
+ * - **An Ort und Stelle**, wenn ein Vorfahre position:fixed einfaengt (Dialog): der Editor bleibt im Fluss und
+ *   bekommt die Mindestgroesse aus den Optionen (fullscreenMinWidth/-Height, CSS-Laengen wie 900px oder 80vw);
+ *   die Breitenbegrenzung des Mud-Dialogs wird solange aufgehoben, damit er mitwachsen kann.
  *
- * Nur eine CSS-Klasse am Wirtselement; das DOM bleibt, wo Blazor es hingelegt hat. Escape oder der Knopf
- * beenden ihn. Die Hoehe wird ueber den Editor gesetzt (setHeight), weil er sie sonst fest behaelt.
+ * Das DOM bleibt, wo Blazor es hingelegt hat. Escape oder der Knopf beenden ihn. Die Hoehe wird ueber den
+ * Editor gesetzt (setHeight), weil er sie sonst fest behaelt.
  */
 function setFullscreen(entry, on) {
     if (!entry || !entry.editor || entry.fullscreen === on) {
         return;
     }
     entry.fullscreen = on;
-    entry.host.classList.toggle('itv-markdown-fullscreen', on);
-    document.documentElement.classList.toggle('itv-markdown-fullscreen-open', on);
+    const host = entry.host;
+    if (on) {
+        entry.inPlace = fixedContainingBlock(host) !== null;
+        if (entry.inPlace) {
+            const current = host.getBoundingClientRect();
+            entry.savedHostStyle = { minWidth: host.style.minWidth, height: host.style.height };
+            host.style.minWidth = entry.fullscreenMinWidth;
+            host.style.height = `max(${Math.round(current.height)}px, ${entry.fullscreenMinHeight})`;
+            const dialog = host.closest('.mud-dialog');
+            if (dialog) {
+                entry.unlockedDialog = { element: dialog, maxWidth: dialog.style.maxWidth };
+                dialog.style.maxWidth = 'none';
+            }
+            host.classList.add('itv-markdown-fullscreen-inplace');
+        } else {
+            host.classList.add('itv-markdown-fullscreen');
+            document.documentElement.classList.add('itv-markdown-fullscreen-open');
+        }
+    } else {
+        host.classList.remove('itv-markdown-fullscreen', 'itv-markdown-fullscreen-inplace');
+        document.documentElement.classList.remove('itv-markdown-fullscreen-open');
+        if (entry.savedHostStyle) {
+            host.style.minWidth = entry.savedHostStyle.minWidth;
+            host.style.height = entry.savedHostStyle.height;
+            entry.savedHostStyle = null;
+        }
+        if (entry.unlockedDialog) {
+            entry.unlockedDialog.element.style.maxWidth = entry.unlockedDialog.maxWidth;
+            entry.unlockedDialog = null;
+        }
+    }
     entry.editor.setHeight(on ? '100%' : entry.height);
     if (entry.fullscreenButton) {
         entry.fullscreenButton.innerHTML = on ? FULLSCREEN_EXIT_ICON : FULLSCREEN_ICON;
@@ -627,6 +681,8 @@ export async function init(id, dotNetRef, options) {
         const toolbar = (pickerItems.length !== 0 ? TOOLBAR.concat([pickerItems]) : TOOLBAR)
             .concat([[buildFullscreenButton(entry, opts.language)]]);
         entry.height = opts.height || '400px';
+        entry.fullscreenMinWidth = opts.fullscreenMinWidth || '80vw';
+        entry.fullscreenMinHeight = opts.fullscreenMinHeight || '75vh';
 
         const editor = new toastui.Editor({
             el: host,

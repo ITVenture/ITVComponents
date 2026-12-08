@@ -11519,3 +11519,22 @@ ihr Fragment, `WithSize`).
 
 **Grenze:** Liegt der Editor selbst in einem Mud-Dialog, bleibt das Vollbild innerhalb dessen Ebene; sollte der
 Dialog ein `transform` tragen, füllt der Editor nur den Dialog statt des Fensters.
+
+## 148. Markdown-Editor: Vollbild im Dialog vergrössert an Ort und Stelle — **kein Schema-Change; additiv (zwei Parameter), Fehlerbehebung zu §147**
+
+**Befund (Test):** In einem Mud-Dialog füllte das Vollbild nur den Dialog. Bei einem Dialog, der sich an seinen Inhalt
+anpasst, wurde der Editor sogar kleiner: `position: fixed` hängt unter einem Vorfahren mit `transform` an diesem fest,
+und der Editor fiel dabei aus dem Fluss, sodass der Dialog schrumpfte.
+
+**Änderung:**
+- Vor dem Umschalten prüft das Skript, ob ein Vorfahre `fixed` einfängt (`transform`, `filter`, `perspective`,
+  `contain`, `will-change`).
+  - Nein: wie bisher über das ganze Browserfenster.
+  - Ja: an Ort und Stelle. Der Editor bleibt im Fluss und bekommt eine Mindestgrösse. Die Breitenbegrenzung des
+    umgebenden `.mud-dialog` (`MaxWidth`) wird solange aufgehoben, damit der Dialog mitwächst. Beim Verlassen wird
+    alles zurückgesetzt.
+- Neue Parameter am `MarkdownEditor`, beide CSS-Längen, absolut (`900px`) oder relativ zum Fenster (`80vw`/`75vh`):
+  - `FullscreenMinWidth`, Vorgabe `80vw`;
+  - `FullscreenMinHeight`, Vorgabe `75vh` (nie kleiner als die bisherige Höhe).
+
+  Über das ganze Fenster gelegt spielen sie keine Rolle.

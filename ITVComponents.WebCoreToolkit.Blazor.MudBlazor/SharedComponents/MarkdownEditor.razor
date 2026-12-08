@@ -100,6 +100,17 @@ else
     [Parameter] public IMarkdownResourcePicker? ResourcePicker { get; set; }
 
     /// <summary>
+    /// Mindestbreite des Editors im Vollbild, wenn er das Browserfenster NICHT fuellen kann - er liegt dann in
+    /// einem Dialog (oder unter einem anderen Element mit transform), und das Vollbild vergroessert ihn an Ort
+    /// und Stelle. Eine CSS-Laenge: absolut (<c>900px</c>) oder relativ zum Fenster (<c>80vw</c>). Ueber das
+    /// ganze Fenster gelegt spielt sie keine Rolle.
+    /// </summary>
+    [Parameter] public string FullscreenMinWidth { get; set; } = "80vw";
+
+    /// <summary>Mindesthoehe dazu, wie <see cref="FullscreenMinWidth"/> (<c>600px</c>, <c>75vh</c>).</summary>
+    [Parameter] public string FullscreenMinHeight { get; set; } = "75vh";
+
+    /// <summary>
     /// Obergrenze fuer eine eingefuegte Datei. Nur die Notbremse dieser Komponente - die eigentliche
     /// Regel steht in der Ablage (HelpSystemOptions.MaxUploadBytes) und meldet sich mit eigenem Text.
     /// </summary>
@@ -303,6 +314,8 @@ else
         // Praefixe, die nur der Server aufloesen kann (frisches Token): das Skript fragt dafuer ResolveResourceUrl.
         resolveSchemes = picker?.ResolvedSchemes,
         pickers = PickerDescriptors(),
+        fullscreenMinWidth = FullscreenMinWidth,
+        fullscreenMinHeight = FullscreenMinHeight,
         // Die Adressen kommen von HIER, nicht aus dem Skript: im PathSegment-Modus setzt
         // der Wirt ein <base href="/{mandant}/">, an dem ein im Skript gebauter absoluter
         // Pfad vorbeizielte. Relativ angegeben loesen sie wie jede andere Datei auf.
