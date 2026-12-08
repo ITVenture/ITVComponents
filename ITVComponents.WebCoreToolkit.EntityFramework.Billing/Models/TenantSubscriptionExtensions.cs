@@ -24,13 +24,18 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Models
         /// payment confirmation, so starting a second checkout would create a parallel one.</para>
         /// </remarks>
         public static bool IsLive(this TenantSubscription? subscription)
-            => subscription is
-               {
-                   Status: SubscriptionStatus.Active
-                        or SubscriptionStatus.Trialing
-                        or SubscriptionStatus.PastDue
-                        or SubscriptionStatus.Incomplete
-               }
+            => subscription != null
+               && subscription.Status.IsLive()
                && !string.IsNullOrEmpty(subscription.ProviderSubscriptionId);
+
+        /// <summary>
+        /// True for the states in which a provider subscription binds the tenant — the status half of
+        /// <see cref="IsLive(TenantSubscription?)"/>, also used for subscriptions read straight from the provider.
+        /// </summary>
+        public static bool IsLive(this SubscriptionStatus status)
+            => status is SubscriptionStatus.Active
+                or SubscriptionStatus.Trialing
+                or SubscriptionStatus.PastDue
+                or SubscriptionStatus.Incomplete;
     }
 }

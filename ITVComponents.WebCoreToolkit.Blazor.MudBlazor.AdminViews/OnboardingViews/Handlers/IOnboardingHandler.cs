@@ -69,6 +69,12 @@ public interface IOnboardingHandler
     Task<bool> CompletePendingOnboardingAsync(ClaimsPrincipal user, CancellationToken ct = default);
 
     /// <summary>
+    /// True when the user has a parked direct-onboarding that <see cref="CompletePendingOnboardingAsync"/> has not
+    /// completed yet. Read-only — used to send the user to the page that completes it.
+    /// </summary>
+    Task<bool> HasPendingOnboardingAsync(ClaimsPrincipal user, CancellationToken ct = default);
+
+    /// <summary>
     /// Weist einen selbst registrierten Benutzer dem konfigurierten Standard-Mandanten zu
     /// (<c>TenantSetupOptions.DefaultUserTenant</c>), sofern er noch keinem Mandanten angehoert und keine
     /// Einladung auf ihn wartet. Idempotent; liefert <c>false</c>, wenn nichts zu tun war.

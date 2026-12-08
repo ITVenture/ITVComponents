@@ -5,12 +5,14 @@
 @using Microsoft.AspNetCore.Http
 @using Microsoft.AspNetCore.WebUtilities
 @using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
 @using ITVComponents.WebCoreToolkit.IdentityShared.Areas.Identity
 @using ITVComponents.WebCoreToolkit.IdentityShared.Areas.Identity.Pages.Account
 
 @inject IPageHandlerProvider<ConfirmEmailModel, IConfirmEmailHandler> HandlerProvider
 @inject IStringLocalizer<IdentityMessages> L
 @inject NavigationManager Nav
+@inject ILogger<ConfirmEmail> Logger
 
 <PageTitle>@L["Confirm email"]</PageTitle>
 
@@ -25,6 +27,13 @@
         else if (!string.IsNullOrEmpty(statusMessage))
         {
             <MudAlert Severity="@statusSeverity">@statusMessage</MudAlert>
+            @if (continueUrl is not null)
+            {
+                @* Der Rueckweg, den der Absender der Mail mitgegeben hat (z.B. der Abschluss des Onboardings).
+                   Ohne ihn blieb der Benutzer hier stehen, wenn er den Link in einem anderen Browser oeffnete.
+                   Verlangt das Ziel eine Anmeldung, fuehrt die Anmeldung mit diesem Rueckweg dorthin. *@
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" Href="@continueUrl">@L["Continue"]</MudButton>
+            }
         }
     </MudPaper>
 </MudContainer>
@@ -32,6 +41,7 @@
 @code {
     private string? statusMessage;
     private Severity statusSeverity = Severity.Info;
+    private string? continueUrl;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -41,6 +51,9 @@
 
     [SupplyParameterFromQuery]
     private string? Code { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -75,6 +88,10 @@
                 await HandlerProvider.Handler.TryJoinAutoLoginAsync(user, HttpContext);
                 statusMessage = L["Thank you for confirming your email."];
                 statusSeverity = Severity.Success;
+                if (!string.IsNullOrEmpty(ReturnUrl))
+                {
+                    continueUrl = LocalReturnUrl.Sanitize(ReturnUrl, Nav, Logger);
+                }
             }
             else
             {

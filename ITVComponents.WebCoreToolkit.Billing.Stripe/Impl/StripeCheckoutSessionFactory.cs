@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ITVComponents.Logging;
 using ITVComponents.WebCoreToolkit.Billing.Stripe.Abstractions;
 using ITVComponents.WebCoreToolkit.EntityFramework.Billing;
 using ITVComponents.WebCoreToolkit.EntityFramework.Billing.Models;
@@ -22,12 +23,15 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Impl
         private readonly IDbContextFactory<TContext> dbFactory;
         private readonly IStripeClient client;
         private readonly BillingProviderOptions billingOptions;
+        private readonly StripeSubscriptionMirror<TContext> mirror;
 
-        public StripeCheckoutSessionFactory(IDbContextFactory<TContext> dbFactory, IStripeClient client, IOptions<BillingProviderOptions> billingOptions)
+        public StripeCheckoutSessionFactory(IDbContextFactory<TContext> dbFactory, IStripeClient client, IOptions<BillingProviderOptions> billingOptions,
+            StripeSubscriptionMirror<TContext> mirror)
         {
             this.dbFactory = dbFactory;
             this.client = client;
             this.billingOptions = billingOptions.Value;
+            this.mirror = mirror;
         }
 
         public async Task<string> CreateCheckoutSessionAsync(int tenantId, int planId, IReadOnlyCollection<int> addOnIds, string successUrl, string cancelUrl, string? currency = null, CancellationToken cancellationToken = default)
@@ -96,6 +100,17 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Impl
             // so a person who owns several tenants would keep billing under the first tenant's customer, and a
             // shared customer id then makes MarkPastDueAsync (keyed on customer id) hit every tenant that shares
             // it. The tenantId metadata makes the customer traceable in the Stripe dashboard and via the API.
+            // The mirror only knows what a webhook delivered. A late or lost webhook leaves it on "no subscription"
+            // although Stripe already holds one — every retry of the checkout then created another, parallel
+            // subscription. Ask Stripe itself before opening a new checkout; if a live subscription exists, pull it
+            // into the mirror and send the user back to the page that shows it.
+            if (!string.IsNullOrEmpty(existing?.ProviderCustomerId)
+                && await mirror.ReconcileCustomerAsync(tenantId, existing.ProviderCustomerId, existing.ProviderSubscriptionId, cancellationToken))
+            {
+                LogEnvironment.LogEvent($"Tenant {tenantId} already holds a live subscription at Stripe that the mirror had not seen yet; no new checkout was created.", LogSeverity.Warning, "StripeBilling");
+                return successUrl;
+            }
+
             var customerId = await EnsureTenantCustomerAsync(db, tenantId, existing, cancellationToken);
 
             var options = new SessionCreateOptions

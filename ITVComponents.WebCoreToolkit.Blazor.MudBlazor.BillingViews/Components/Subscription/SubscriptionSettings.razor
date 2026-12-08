@@ -178,12 +178,15 @@ else
             return;
         }
 
-        await LoadOverviewAsync();
+        // Rueckkehr aus dem Checkout: beim Anbieter selbst nachsehen, statt nur auf den Webhook zu warten.
+        await LoadOverviewAsync(askProvider: checkout == "success");
     }
 
-    private async Task LoadOverviewAsync()
+    private async Task LoadOverviewAsync(bool askProvider = false)
     {
-        overview = await Handler.GetOverviewAsync(currentUser!);
+        overview = askProvider
+            ? await Handler.RefreshOverviewFromProviderAsync(currentUser!)
+            : await Handler.GetOverviewAsync(currentUser!);
         awaitingConfirmation = checkout == "success" && !overview.HasSubscription;
         if (!overview.HasSubscription && !awaitingConfirmation)
         {
@@ -196,13 +199,13 @@ else
         }
     }
 
-    /// <summary>Nochmals nachsehen, ob der Webhook inzwischen eingetroffen ist.</summary>
+    /// <summary>Nochmals nachsehen - beim Anbieter, damit ein ausbleibender Webhook den Mandanten nicht haengen laesst.</summary>
     private async Task RefreshOverview()
     {
         busy = true;
         try
         {
-            await LoadOverviewAsync();
+            await LoadOverviewAsync(askProvider: true);
         }
         finally
         {

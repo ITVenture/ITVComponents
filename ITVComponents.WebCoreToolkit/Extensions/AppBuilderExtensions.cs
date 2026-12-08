@@ -88,5 +88,23 @@ namespace ITVComponents.WebCoreToolkit.Extensions
         {
             return app.UseMiddleware<SharedAssetPathMiddleware>();
         }
+
+        /// <summary>
+        /// Registers the middleware that sends a signed-in user to the page of a pending
+        /// <see cref="ITVComponents.WebCoreToolkit.Security.IPendingSignInStep"/> — e.g. the onboarding module's
+        /// "My tenants" page, where a registration made without an account creates its tenant. Without it, a user
+        /// who confirmed the e-mail in another browser and logs in later lands on a start page without any tenant.
+        /// <para>
+        /// Place it <b>after <c>UseAuthentication</c></b> (it reads the signed-in user) and before the endpoints.
+        /// Without registered steps it does nothing but pass the request on. Excluded paths:
+        /// <see cref="PendingSignInStepOptions.ExcludedPathPrefixes"/>.
+        /// </para>
+        /// </summary>
+        /// <param name="app">the applicationbuilder object</param>
+        /// <returns>the application builder for chaining</returns>
+        public static IApplicationBuilder UsePendingSignInSteps(this IApplicationBuilder app)
+        {
+            return app.UseMiddleware<PendingSignInStepMiddleware>();
+        }
     }
 }

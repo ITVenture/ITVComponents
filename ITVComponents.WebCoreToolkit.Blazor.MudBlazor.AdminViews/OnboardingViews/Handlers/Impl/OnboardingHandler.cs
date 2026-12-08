@@ -245,6 +245,9 @@ public class OnboardingHandler<TContext> : IOnboardingHandler
         }
     }
 
+    public Task<bool> HasPendingOnboardingAsync(ClaimsPrincipal user, CancellationToken ct = default)
+        => OnboardingPendingHelper.HasPendingAsync(dbFactory, userManager, user, ct, logger);
+
     public async Task<bool> CompletePendingOnboardingAsync(ClaimsPrincipal user, CancellationToken ct = default)
     {
         // One context + one transaction for the whole flow: consuming the pending record, creating the tenant and

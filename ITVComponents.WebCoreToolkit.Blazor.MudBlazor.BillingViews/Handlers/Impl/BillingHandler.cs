@@ -13,7 +13,10 @@ using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Helpers;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Models;
 using ITVComponents.WebCoreToolkit.Extensions;
+using ITVComponents.Helpers;
+using ITVComponents.Logging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
 {
@@ -182,6 +185,36 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
             }
 
             return vm;
+        }
+
+        public async Task<SubscriptionOverviewViewModel> RefreshOverviewFromProviderAsync(ClaimsPrincipal user, CancellationToken cancellationToken = default)
+        {
+            EnsurePermitted(CanManage(), "see the subscription of this tenant");
+            var reconciler = services.GetService<ISubscriptionReconciler>();
+            int? tenantId;
+            using (var db = dbFactory.CreateDbContext())
+            {
+                tenantId = db.CurrentTenantId;
+            }
+
+            if (reconciler == null)
+            {
+                LogEnvironment.LogEvent("The payment provider offers no subscription reconciliation; the overview relies on its webhook.", LogSeverity.Report);
+            }
+            else if (tenantId != null)
+            {
+                try
+                {
+                    await reconciler.ReconcileTenantAsync(tenantId.Value, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // The page still shows what the mirror knows; the webhook (or the next refresh) catches up.
+                    LogEnvironment.LogEvent($"Could not reconcile the subscription of tenant {tenantId} with the payment provider: {ex.OutlineException()}", LogSeverity.Error);
+                }
+            }
+
+            return await GetOverviewAsync(user, cancellationToken);
         }
 
         public async Task<IReadOnlyList<FeatureCatalogItemViewModel>> GetFeatureCatalogAsync(CancellationToken cancellationToken = default)

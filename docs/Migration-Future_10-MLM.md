@@ -11232,3 +11232,75 @@ Ein Host, der dafür eine Umgehung eingebaut hat (MiniStore `ms-nested-tabs`), k
 
 **Tests:** `TenantSettingsViewTest` prüft die Klasse am äusseren `MudTabs`. Ob die Selektoren greifen, zeigt nur der
 Browser.
+
+## 140. Abo: parallele Stripe-Abos nach ausbleibendem Webhook; Kündigung eines Duplikats sperrt nicht mehr — **kein Schema-Change; Vertrag `IBillingHandler` erweitert**
+
+Quelle: `docs/ISSUE-MiniStore-Subscription-DuplicateCheckout.md`. Kam `/billing/webhook` nicht an, blieb die Abo-Seite
+auf „ausstehend“ und bot die Kasse erneut an. Jeder Versuch legte bei Stripe ein weiteres Abo an. Wurde danach ein
+Duplikat gekündigt, entzog `CancelAsync` dem Mandanten alle Features (Rückfall auf `metadata.tenantId`), obwohl sein
+echtes Abo weiterlief.
+
+Jetzt gilt:
+- **Gemeinsamer Abgleich:** `StripeSubscriptionMirror<TContext>` (neu, Billing.Stripe) führt den Spiegel. Webhook,
+  Kassen-Sperre und Rückkehrseite nutzen dieselben Regeln aus `SubscriptionMirrorRules` (EntityFramework.Billing,
+  ohne I/O). Der bisherige Code aus `StripeWebhookHandler` (Upsert/Cancel) ist dorthin umgezogen.
+- **Kasse:** Bevor eine neue `subscription`-Kasse entsteht, fragt die Factory bei Stripe nach den Abos des Kunden
+  (`ProviderCustomerId`). Ist eines live (`trialing`/`active`/`past_due`/`incomplete`/`unpaid`), wird es in den Spiegel
+  übernommen, und die Factory gibt die `successUrl` zurück statt einer Kassen-URL (Vertrag
+  `ISubscriptionCheckoutFactory` dokumentiert das).
+- **Rückkehrseite:** `SubscriptionSettings` ruft bei `?checkout=success` und beim Knopf „Aktualisieren“
+  `IBillingHandler.RefreshOverviewFromProviderAsync` (neu). Der Handler gleicht über `ISubscriptionReconciler` (neu,
+  optional; Stripe registriert ihn) ab. Fehler beim Anbieter werden protokolliert, die Seite zeigt dann den Spiegel.
+  Der Webhook ist damit Beschleunigung, nicht Voraussetzung.
+- **Ereignis eines fremden Abos:** Ein `updated`/`created` eines Abos, das nicht im Spiegel steht, übernimmt die Zeile
+  nur, wenn das gespiegelte Abo beendet ist (lokal, oder nach Rückfrage bei Stripe). Sonst Warnung „parallel live
+  subscription … Cancel the duplicate at Stripe.“, Spiegel und Features bleiben.
+- **Kündigung:** Entzieht die Features nur, wenn das gekündigte Abo das gespiegelte ist oder der Mandant kein Abo im
+  Spiegel hat. Läuft beim Kündigen des gespiegelten Abos noch ein paralleles, übernimmt dieses den Spiegel, und die
+  Features bleiben.
+- Mehrere live Abos eines Kunden stehen als Warnung im Log (alle werden verrechnet).
+
+**Breaking:** Eigene Implementierungen von `IBillingHandler` brauchen `RefreshOverviewFromProviderAsync`.
+`StripeCheckoutSessionFactory` und `StripeWebhookHandler` haben neue Konstruktoren (DI löst sie auf);
+`StripeCheckoutSessionFactory` braucht damit einen registrierten `IFeatureProvisioner`, wie der Webhook schon bisher.
+
+**Offen:** `MarkPastDueAsync` (fehlgeschlagene Rechnung) markiert alle Zeilen des Kunden, auch wenn die Rechnung
+zu einem Duplikat gehört. Features bleiben dabei (PastDue ist live).
+
+**Tests:** `SubscriptionMirrorRulesTests`. Die Stripe-Aufrufe selbst sind ohne Sandbox nicht abgedeckt.
+
+## 141. Onboarding ohne Konto: Weiterleitung zum Abschluss, Rückweg auf der Bestätigungsseite — **kein Schema-Change; Host: `app.UsePendingSignInSteps()`; Vertrag `IOnboardingHandler` erweitert**
+
+Quelle: `docs/ISSUE-MiniStore-Onboarding-PendingNotCompletedAfterLogin.md`. Den Mandanten eines Direkt-Onboardings
+legt nur „Meine Mandanten“ an. Dorthin führte nur das Auto-Login im selben Browser. Wer den Link anderswo öffnete und
+sich später anmeldete, landete ohne Mandant auf `/`, und das Log zeigte nur „No eligible scopes“.
+
+Jetzt gilt:
+- **Kern:** `IPendingSignInStep` (WebCoreToolkit.Security) und die Middleware hinter `app.UsePendingSignInSteps()`.
+  Bei Seitenaufrufen angemeldeter Benutzer (GET, `Accept: text/html`, ohne Dateiendung) fragt sie die registrierten
+  Schritte und leitet auf das erste genannte Ziel um (`PathBase` bleibt). Ausgenommen sind die Präfixe aus
+  `PendingSignInStepOptions.ExcludedPathPrefixes` (Vorgabe `/Account`, `/Identity`, `/_blazor`, `/_framework`,
+  `/_content`, `/api`). Nicht-lokale Ziele und fehlschlagende Schritte werden protokolliert und übergangen.
+- **Onboarding:** `PendingOnboardingSignInStep` (beide Strategien registrieren ihn) nennt
+  `/Account/Onboarding/MyTenants`, solange `IOnboardingHandler.HasPendingOnboardingAsync` (neu) eine offene
+  `PendingOnboarding` meldet. Log: „Pending onboarding for … not completed yet …“. „Nichts offen“ wird je Benutzer
+  30 min gepuffert (`IMemoryCache`, falls registriert). Umgeleitet wird höchstens alle 5 min. Scheitert der Abschluss
+  dauerhaft, bleibt der Benutzer so nicht auf der Seite gefangen, und das Log meldet weiter das offene Onboarding.
+- **Bestätigungsseite** (`ConfirmEmail.razor`, MudBlazor-IdentityPages): nimmt den `returnUrl` auf, den der Mailer
+  schon anhängt, und zeigt nach Erfolg einen Knopf „Continue“ (über `LocalReturnUrl.Sanitize`). Ohne Anmeldung führt
+  das Ziel (`[Authorize]`) über das Login dorthin.
+
+**Im Host:**
+```csharp
+app.UseAuthentication();
+app.UseAuthorization();
+app.UsePendingSignInSteps();   // nach der Authentifizierung, vor den Endpunkten
+```
+Die MiniStore-Umgehung (`PendingOnboardingCheck` in `Home.razor`) kann danach weg.
+
+**Breaking:** Eigene Implementierungen von `IOnboardingHandler` brauchen `HasPendingOnboardingAsync`.
+
+**Nicht umgesetzt:** Die Razor-Pages-Variante (`ConfirmEmail.cshtml`, TelerikUi) zeigt weiter nur die Meldung.
+
+**Tests:** `PendingSignInStepMiddlewareTests` (Umleitung, `PathBase`, Ausnahmen, Fehler, nicht-lokale Ziele),
+`PendingOnboardingSignInStepTest` (Ziel, Puffer je Benutzer, Umleitungs-Pause).

@@ -64,6 +64,27 @@ internal static class OnboardingPendingHelper
     }
 
     /// <summary>
+    /// True when <paramref name="principal"/> has a parked onboarding that has not been completed yet — matched by
+    /// e-mail, like <see cref="CompleteAsync{TCtx,TUser}"/>. Read-only; nothing is consumed.
+    /// </summary>
+    public static async Task<bool> HasPendingAsync<TCtx, TUser>(IDbContextFactory<TCtx> dbFactory, UserManager<TUser> userManager,
+        ClaimsPrincipal principal, CancellationToken ct, ILogger logger = null)
+        where TCtx : DbContext, IOnboardingPendingContext
+        where TUser : IdentityUser
+    {
+        var owner = await userManager.GetUserAsync(principal);
+        if (string.IsNullOrEmpty(owner?.Email))
+        {
+            logger?.LogDebug("Pending onboarding check skipped: no user/e-mail resolved for {User}.", principal.Identity?.Name);
+            return false;
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.PendingOnboardings.AsNoTracking()
+            .AnyAsync(p => p.Email == owner.Email && p.Status == InvitationStatus.Pending, ct);
+    }
+
+    /// <summary>
     /// Consumes the pending record and creates the tenant ATOMICALLY: the tenant/profile creation, the template
     /// application (which <paramref name="createTenant"/> performs on the SAME context it is handed) and flipping the
     /// pending record to <see cref="InvitationStatus.Committed"/> all run inside one transaction on one connection, so

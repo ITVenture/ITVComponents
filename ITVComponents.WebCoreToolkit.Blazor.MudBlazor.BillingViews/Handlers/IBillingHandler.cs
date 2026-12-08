@@ -59,6 +59,13 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers
         Task<SubscriptionOverviewViewModel> GetOverviewAsync(ClaimsPrincipal user, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Like <see cref="GetOverviewAsync"/>, but asks the payment provider first and pulls the tenant's current
+        /// subscription into the mirror — for the return from a checkout, when the webhook may not have arrived (or
+        /// never will). Falls back to the plain overview when the provider offers no reconciliation.
+        /// </summary>
+        Task<SubscriptionOverviewViewModel> RefreshOverviewFromProviderAsync(ClaimsPrincipal user, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// The tenant-security feature catalog (all defined features), for offering plan/add-on feature grants as a
         /// picker instead of free-text keys. Admin-only data.
         /// </summary>

@@ -54,6 +54,9 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Extensions
                 new StripeClient(sp.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey));
             services.AddSingleton<IStripeClient>(sp => sp.GetRequiredService<StripeClient>());
 
+            // One mirror for webhook, checkout guard and return page, so all three follow the same rules.
+            services.AddScoped<StripeSubscriptionMirror<TContext>>();
+            services.AddScoped<ISubscriptionReconciler>(sp => sp.GetRequiredService<StripeSubscriptionMirror<TContext>>());
             services.AddScoped<ISubscriptionCheckoutFactory, StripeCheckoutSessionFactory<TContext>>();
             services.AddScoped<IBillingPortalFactory, StripeBillingPortalFactory<TContext>>();
             services.AddScoped<IStripeWebhookHandler, StripeWebhookHandler<TContext>>();

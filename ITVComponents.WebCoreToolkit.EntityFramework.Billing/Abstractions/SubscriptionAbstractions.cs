@@ -13,8 +13,27 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Abstractions
         /// stamped into subscription metadata so the webhook can attribute the resulting subscription. A
         /// subscription is single-currency: the plan and every add-on must have a price in
         /// <paramref name="currency"/> (null = the configured default currency).
+        /// <para>Returns <paramref name="successUrl"/> instead of a checkout URL when the provider already holds a
+        /// live subscription for the tenant that the local mirror had not seen yet: the mirror is brought up to
+        /// date and no second subscription is started.</para>
         /// </summary>
         Task<string> CreateCheckoutSessionAsync(int tenantId, int planId, IReadOnlyCollection<int> addOnIds, string successUrl, string cancelUrl, string? currency = null, CancellationToken cancellationToken = default);
+    }
+
+    /// <summary>
+    /// Asks the provider directly for a tenant's subscription and pulls it into the local mirror. Turns the
+    /// webhook from a precondition into an acceleration: without it, a late or lost webhook leaves the tenant on
+    /// "pending" and the checkout open for a second, parallel subscription.
+    /// </summary>
+    /// <remarks>Optional: a provider that does not register one simply keeps relying on its webhook.</remarks>
+    public interface ISubscriptionReconciler
+    {
+        /// <summary>
+        /// Reads the tenant's subscriptions at the provider, mirrors the current live one (features included) and
+        /// returns true when the tenant holds a live subscription there. False when there is none — or when the
+        /// tenant has no provider customer yet, in which case there cannot be one.
+        /// </summary>
+        Task<bool> ReconcileTenantAsync(int tenantId, CancellationToken cancellationToken = default);
     }
 
     /// <summary>Creates the provider's self-service portal so the tenant can change plan, add-ons and payment method.</summary>

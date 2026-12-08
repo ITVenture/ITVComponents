@@ -53,6 +53,8 @@ public static class DependencyInjectionExtensions
         {
             services.AddScoped<IOnboardingHandler, OnboardingHandler<TContext>>();
             RegisterMyTenantsSettings(services);
+            // Sends a user with an open direct-onboarding to "My tenants" (wirksam mit app.UsePendingSignInSteps()).
+            services.TryAddEnumerable(ServiceDescriptor.Scoped<IPendingSignInStep, PendingOnboardingSignInStep>());
         }
 
         if (partTypeLoadBehavior.ShouldLoadType(typeof(FlatTenantInvitationHandler<>)))
@@ -96,6 +98,8 @@ public static class DependencyInjectionExtensions
         {
             services.AddScoped<IOnboardingHandler, HierarchyOnboardingHandler<TContext>>();
             RegisterMyTenantsSettings(services);
+            // Sends a user with an open direct-onboarding to "My tenants" (wirksam mit app.UsePendingSignInSteps()).
+            services.TryAddEnumerable(ServiceDescriptor.Scoped<IPendingSignInStep, PendingOnboardingSignInStep>());
         }
 
         if (partTypeLoadBehavior.ShouldLoadType(typeof(HierarchyTenantInvitationHandler<>)))
