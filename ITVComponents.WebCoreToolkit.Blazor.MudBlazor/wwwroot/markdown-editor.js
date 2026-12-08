@@ -508,6 +508,61 @@ function buildPickerButtons(pickers, onPick) {
     });
 }
 
+const FULLSCREEN_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">'
+    + '<path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>';
+const FULLSCREEN_EXIT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">'
+    + '<path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>';
+
+/**
+ * Vollbild: der Editor legt sich ueber das ganze Browserfenster (nicht die Fullscreen-API des Browsers - die
+ * nimmt den Bildschirm, und Dialoge der Seite wie die Bild-Auswahl erschienen dann nicht).
+ *
+ * Nur eine CSS-Klasse am Wirtselement; das DOM bleibt, wo Blazor es hingelegt hat. Escape oder der Knopf
+ * beenden ihn. Die Hoehe wird ueber den Editor gesetzt (setHeight), weil er sie sonst fest behaelt.
+ */
+function setFullscreen(entry, on) {
+    if (!entry || !entry.editor || entry.fullscreen === on) {
+        return;
+    }
+    entry.fullscreen = on;
+    entry.host.classList.toggle('itv-markdown-fullscreen', on);
+    document.documentElement.classList.toggle('itv-markdown-fullscreen-open', on);
+    entry.editor.setHeight(on ? '100%' : entry.height);
+    if (entry.fullscreenButton) {
+        entry.fullscreenButton.innerHTML = on ? FULLSCREEN_EXIT_ICON : FULLSCREEN_ICON;
+        entry.fullscreenButton.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (on) {
+        entry.onFullscreenKey = e => {
+            if (e.key === 'Escape') {
+                // Eine offene Groessen-Leiste schliesst zuerst; erst der naechste Escape beendet das Vollbild.
+                if (openSizeBar) {
+                    return;
+                }
+                e.preventDefault();
+                setFullscreen(entry, false);
+            }
+        };
+        document.addEventListener('keydown', entry.onFullscreenKey);
+    } else if (entry.onFullscreenKey) {
+        document.removeEventListener('keydown', entry.onFullscreenKey);
+        entry.onFullscreenKey = null;
+    }
+    entry.editor.focus();
+}
+
+function buildFullscreenButton(entry, language) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toastui-editor-toolbar-icons itv-md-fullscreen';
+    button.setAttribute('aria-pressed', 'false');
+    button.innerHTML = FULLSCREEN_ICON;
+    button.addEventListener('click', () => setFullscreen(entry, !entry.fullscreen));
+    entry.fullscreenButton = button;
+    const german = (language || '').toLowerCase().startsWith('de');
+    return { name: 'itvFullscreen', tooltip: german ? 'Vollbild (Esc beendet)' : 'Full screen (Esc to leave)', el: button };
+}
+
 /**
  * Baut den Editor in das Element mit der Id auf.
  * options: { value, height, initialEditType, language, dark, readOnly, allowUpload, schemes, resolveSchemes, pickers,
@@ -569,7 +624,9 @@ export async function init(id, dotNetRef, options) {
             })
             : [];
 
-        const toolbar = pickerItems.length !== 0 ? TOOLBAR.concat([pickerItems]) : TOOLBAR;
+        const toolbar = (pickerItems.length !== 0 ? TOOLBAR.concat([pickerItems]) : TOOLBAR)
+            .concat([[buildFullscreenButton(entry, opts.language)]]);
+        entry.height = opts.height || '400px';
 
         const editor = new toastui.Editor({
             el: host,
@@ -712,6 +769,10 @@ export function destroy(id) {
         return;
     }
     try {
+        if (entry.fullscreen) {
+            // Sonst blieben Tastatur-Haken und die Sperre des Seiten-Scrollens zurueck.
+            setFullscreen(entry, false);
+        }
         if (entry.observer) {
             entry.observer.disconnect();
         }

@@ -233,6 +233,30 @@
     cursor: pointer;
 }
 
+/* Vollbild des Markdown-Editors (Knopf rechts in der Werkzeugleiste, Esc beendet). Ueber AppBar (1300) und
+   Navigation, aber UNTER den Mud-Dialogen (1400): die Bild-Auswahl oeffnet sich aus dem Vollbild heraus. */
+.itv-markdown-editor.itv-markdown-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 1350;
+    box-sizing: border-box;
+    padding: 8px;
+    background: var(--mud-palette-surface, #fff);
+}
+
+html.itv-markdown-fullscreen-open {
+    overflow: hidden;
+}
+
+.toastui-editor-toolbar-icons.itv-md-fullscreen {
+    background-image: none !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--mud-palette-text-secondary, #555);
+    cursor: pointer;
+}
+
 /* Bildgroesse im Markdown (#size=25|50|75 an der Adresse, Leitfaden §146) - im Editor (WYSIWYG und
    Vorschau) wie in der MarkdownView. Prozent der Feldbreite; ohne Klasse Originalgroesse, hoechstens feldbreit. */
 img.itv-md-img-25 { width: 25%; height: auto; }

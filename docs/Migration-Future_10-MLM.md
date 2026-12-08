@@ -11507,3 +11507,15 @@ Bild-Ablage. Bilder mit Verweis-Link verlieren dort die eingebaute Link-Bearbeit
 
 **Tests:** `MarkdownRendererTest` (Klasse statt Anhang, unbekannte Werte, Auflösung ohne Anhang, Verweise behalten
 ihr Fragment, `WithSize`).
+
+## 147. Markdown-Editor: Vollbild-Knopf in der Werkzeugleiste — **kein Schema-Change; additiv, nur Skript/CSS**
+
+- Neuer Knopf ganz rechts in der Leiste jedes `MarkdownEditor`: legt den Editor über das ganze Browserfenster.
+  Der Knopf selbst oder `Esc` bringt ihn zurück (ist die Grössen-Leiste eines Bildes offen, schliesst `Esc` zuerst
+  diese). Die Seite dahinter scrollt solange nicht.
+- Es ist das Browserfenster, nicht die Vollbild-Funktion des Browsers: Dialoge der Seite (Bild-Auswahl) müssen
+  sichtbar bleiben. Ebene 1350, also über AppBar und Navigation, unter den Mud-Dialogen.
+- Der Text bleibt derselbe Editor (nur eine CSS-Klasse am Wirtselement); nichts wird neu aufgebaut.
+
+**Grenze:** Liegt der Editor selbst in einem Mud-Dialog, bleibt das Vollbild innerhalb dessen Ebene; sollte der
+Dialog ein `transform` tragen, füllt der Editor nur den Dialog statt des Fensters.
