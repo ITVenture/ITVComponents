@@ -1,6 +1,6 @@
 # ISSUE: Onboarding ohne Konto – der Laden entsteht erst auf „Meine Mandanten“, der Benutzer kommt dort nicht hin
 
-**Status:** behoben (Leitfaden §141, Version folgt) · **Datum:** 2026-12-07 · **Version:** 5.0.0-PRE291 ·
+**Status:** behoben (Leitfaden §141, ab 5.0.0-PRE292) · **Datum:** 2026-12-07 · **Version:** 5.0.0-PRE291 ·
 **Quelle:** MiniStore, Registrierung eines neuen Ladens über `/Account/Onboarding/Start`
 
 ## Worum es geht

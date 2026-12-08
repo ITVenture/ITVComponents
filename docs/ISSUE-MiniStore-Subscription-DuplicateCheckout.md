@@ -1,6 +1,6 @@
 # ISSUE: Abo – ein ausbleibender Webhook führt zu parallelen Abos, und deren Kündigung entzieht dem Mandanten die Features
 
-**Status:** behoben (Leitfaden §140, Version folgt) · **Datum:** 2026-12-07 · **Version:** 5.0.0-PRE291 ·
+**Status:** behoben (Leitfaden §140, ab 5.0.0-PRE292) · **Datum:** 2026-12-07 · **Version:** 5.0.0-PRE291 ·
 **Quelle:** MiniStore, Abo-Abschluss eines neuen Ladens (Achse A, `SubscriptionSettings` → `StripeCheckoutSessionFactory`)
 
 ## Was passiert ist
