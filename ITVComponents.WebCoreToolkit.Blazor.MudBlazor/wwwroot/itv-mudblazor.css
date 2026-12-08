@@ -232,3 +232,25 @@
 .toastui-editor-toolbar-icons.itv-md-picker {
     cursor: pointer;
 }
+
+/* MarkdownView: der Inhalt kommt ueber MarkupString, scoped CSS erreicht ihn nicht. */
+.itv-markdown-view img,
+.itv-markdown-view video,
+.itv-markdown-view iframe {
+    max-width: 100%;
+    height: auto;
+}
+
+.itv-markdown-view table {
+    border-collapse: collapse;
+}
+
+.itv-markdown-view th,
+.itv-markdown-view td {
+    border: 1px solid var(--mud-palette-lines-default, rgba(0, 0, 0, 0.12));
+    padding: 0.25rem 0.5rem;
+}
+
+.itv-markdown-view .itv-markdown-image-alt {
+    font-style: italic;
+}

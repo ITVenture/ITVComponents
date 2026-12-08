@@ -10,8 +10,9 @@
     GetValueAsync() - das ist der einzige Weg, der den Stand des Editors liefert und nicht den zuletzt
     gemeldeten.
 
-    **Bilder** kommen ueber IMarkdownResourcePicker aus einer Ablage (im Toolkit: die Ressourcen-
-    Bibliothek des Hilfesystems). Ist kein solcher Dienst registriert, fehlen Knopf und Einfuege-Haken -
+    **Bilder** kommen ueber IMarkdownResourcePicker aus einer Ablage: je Feld ueber den Parameter
+    ResourcePicker (etwa FileHandlerMarkdownResourcePicker fuer Bilder an einem Datensatz), sonst aus der DI
+    (im Toolkit: die Ressourcen-Bibliothek des Hilfesystems). Gibt es keine, fehlen Knopf und Einfuege-Haken -
     die Maske bleibt vollstaendig benutzbar.
 *@
 @namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
@@ -88,6 +89,17 @@ else
     [Parameter] public bool AllowResourcePicker { get; set; } = true;
 
     /// <summary>
+    /// Die Ablage fuer DIESES Feld. Gesetzt hat sie Vorrang vor dem registrierten
+    /// <see cref="IMarkdownResourcePicker"/>; ungesetzt bleibt alles wie bisher.
+    /// </summary>
+    /// <remarks>
+    /// Wechselt die Instanz (anderer Datensatz im selben Dialog), baut sich der Editor mit dem aktuellen Text neu
+    /// auf: Knoepfe, Hochladen und die Aufloesung der Bilder haengen an der Ablage, und ein Editor mit den
+    /// Einstellungen des vorigen Datensatzes legte Bilder beim falschen ab.
+    /// </remarks>
+    [Parameter] public IMarkdownResourcePicker? ResourcePicker { get; set; }
+
+    /// <summary>
     /// Obergrenze fuer eine eingefuegte Datei. Nur die Notbremse dieser Komponente - die eigentliche
     /// Regel steht in der Ablage (HelpSystemOptions.MaxUploadBytes) und meldet sich mit eigenem Text.
     /// </summary>
@@ -149,24 +161,44 @@ else
 
     private bool parameterValueChanged;
 
-    protected override void OnParametersSet()
+    /// <summary>Der <see cref="ResourcePicker"/>, mit dem <see cref="picker"/> zuletzt bestimmt wurde.</summary>
+    private IMarkdownResourcePicker? appliedPickerParameter;
+
+    private bool pickerResolved;
+
+    /// <summary>Die Ablage hat gewechselt; der Editor wird beim naechsten Rendern neu aufgebaut.</summary>
+    private bool pickerChanged;
+
+    protected override async Task OnParametersSetAsync()
     {
         if (!string.Equals(lastParameterValue, Value, StringComparison.Ordinal))
         {
             lastParameterValue = Value;
             parameterValueChanged = true;
         }
+
+        if (pickerResolved && !ReferenceEquals(appliedPickerParameter, ResourcePicker))
+        {
+            await ResolvePickerAsync();
+            pickerChanged = true;
+        }
     }
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => ResolvePickerAsync();
+
+    private async Task ResolvePickerAsync()
     {
+        appliedPickerParameter = ResourcePicker;
+        pickerResolved = true;
+        canUpload = false;
+
         // Optional aufgeloest: eine Anwendung ohne Medien-Ablage soll den Editor trotzdem bekommen.
         // Mit Fangnetz, weil GetService nur bei einem UNREGISTRIERTEN Dienst null liefert - ist er
         // registriert, aber eine seiner Abhaengigkeiten fehlt (etwa weil das Hilfesystem nur teilweise
         // verdrahtet ist), wirft es. Das duerfte die Maske nicht mitreissen.
         try
         {
-            picker = Services.GetService<IMarkdownResourcePicker>();
+            picker = ResourcePicker ?? Services.GetService<IMarkdownResourcePicker>();
         }
         catch (Exception ex)
         {
@@ -209,32 +241,12 @@ else
             lastParameterValue = Value;
             parameterValueChanged = false;
 
+            pickerChanged = false;
             bool ok;
             try
             {
                 module = await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
-                ok = await module.InvokeAsync<bool>("init", editorId, selfRef, new
-                {
-                    value = Value ?? string.Empty,
-                    height = $"{Math.Max(Lines, 4) * 24 + 90}px",
-                    initialEditType = InitialEditType,
-                    language = LanguageCode,
-                    dark = Dark,
-                    readOnly = ReadOnly,
-                    allowUpload = canUpload,
-                    schemes = picker?.UrlPrefixes,
-                    pickers = PickerDescriptors(),
-                    // Die Adressen kommen von HIER, nicht aus dem Skript: im PathSegment-Modus setzt
-                    // der Wirt ein <base href="/{mandant}/">, an dem ein im Skript gebauter absoluter
-                    // Pfad vorbeizielte. Relativ angegeben loesen sie wie jede andere Datei auf.
-                    assets = new
-                    {
-                        css = AssetBase + "toastui-editor.min.css",
-                        darkCss = AssetBase + "toastui-editor-dark.min.css",
-                        js = AssetBase + "toastui-editor.min.js",
-                        languageJs = LanguageFile is null ? null : $"{AssetBase}i18n/{LanguageFile}.js"
-                    }
-                });
+                ok = await module.InvokeAsync<bool>("init", editorId, selfRef, InitOptions(Value));
             }
             catch (Exception ex)
             {
@@ -256,6 +268,15 @@ else
             return;
         }
 
+        // Andere Ablage (anderer Datensatz): mit dem aktuellen Text neu aufbauen - der neu hereingereichte Wert
+        // gewinnt, sonst der Stand im Editor.
+        if (initialized && pickerChanged)
+        {
+            pickerChanged = false;
+            await RebuildForPickerAsync();
+            return;
+        }
+
         // Von aussen NEU gesetzter Wert (Formular zurueckgesetzt, anderer Datensatz geladen):
         // nachziehen. Nur dann - siehe lastParameterValue.
         if (initialized && parameterValueChanged)
@@ -265,6 +286,59 @@ else
             {
                 await PushToEditorAsync(Value);
             }
+        }
+    }
+
+    /// <summary>Die Optionen fuer das Skript (<c>init</c>).</summary>
+    private object InitOptions(string? value) => new
+    {
+        value = value ?? string.Empty,
+        height = $"{Math.Max(Lines, 4) * 24 + 90}px",
+        initialEditType = InitialEditType,
+        language = LanguageCode,
+        dark = Dark,
+        readOnly = ReadOnly,
+        allowUpload = canUpload,
+        schemes = picker?.UrlPrefixes,
+        // Praefixe, die nur der Server aufloesen kann (frisches Token): das Skript fragt dafuer ResolveResourceUrl.
+        resolveSchemes = picker?.ResolvedSchemes,
+        pickers = PickerDescriptors(),
+        // Die Adressen kommen von HIER, nicht aus dem Skript: im PathSegment-Modus setzt
+        // der Wirt ein <base href="/{mandant}/">, an dem ein im Skript gebauter absoluter
+        // Pfad vorbeizielte. Relativ angegeben loesen sie wie jede andere Datei auf.
+        assets = new
+        {
+            css = AssetBase + "toastui-editor.min.css",
+            darkCss = AssetBase + "toastui-editor-dark.min.css",
+            js = AssetBase + "toastui-editor.min.js",
+            languageJs = LanguageFile is null ? null : $"{AssetBase}i18n/{LanguageFile}.js"
+        }
+    };
+
+    private async Task RebuildForPickerAsync()
+    {
+        string? text = Value;
+        try
+        {
+            if (parameterValueChanged)
+            {
+                parameterValueChanged = false;
+            }
+            else
+            {
+                text = await module!.InvokeAsync<string?>("getMarkdown", editorId) ?? Value;
+            }
+
+            syncedValue = text;
+            if (!await module!.InvokeAsync<bool>("init", editorId, selfRef, InitOptions(text)))
+            {
+                Logger.LogWarning("Markdown editor {EditorId} could not be rebuilt for the new media picker.", editorId);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Der Editor zeigte sonst die Knoepfe und Bilder der vorigen Ablage - nicht stumm bleiben.
+            Logger.LogError(ex, "The Markdown editor {EditorId} could not be rebuilt for the new media picker.", editorId);
         }
     }
 
@@ -364,7 +438,7 @@ else
     /// sie ab. Liefert den Namen der neuen Ressource, oder null.
     /// </summary>
     [JSInvokable]
-    public async Task<string?> UploadResource(string? fileName, string? contentType, IJSStreamReference content)
+    public async Task<object?> UploadResource(string? fileName, string? contentType, IJSStreamReference content)
     {
         if (picker is null || !canUpload)
         {
@@ -381,12 +455,14 @@ else
                 FileName = fileName
             });
 
-            if (name is not null)
+            if (name is null)
             {
-                Snackbar.Add($"Stored in the media library as '{name}'.", Severity.Success);
+                return null;
             }
 
-            return name;
+            Snackbar.Add($"Stored in the media library as '{name}'.", Severity.Success);
+            // Den Verweis bestimmt die Ablage (resource:name, file:Modul/Zweck/Id) - nicht das Skript.
+            return new { url = picker.ReferenceFor(name), text = name };
         }
         catch (Exception ex)
         {
@@ -394,6 +470,35 @@ else
             // der Benutzer sieht ein verschwundenes Bild und hat keinen Anhaltspunkt.
             Logger.LogError(ex, "A pasted image could not be stored (editor {EditorId}).", editorId);
             Snackbar.Add("The image could not be stored in the media library.", Severity.Error);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Loest einen Verweis, den nur der Server aufloesen kann (<see cref="IMarkdownResourcePicker.ResolvedSchemes"/>),
+    /// fuer die Anzeige im Editor auf. Null, wenn er nicht aufgeloest werden kann - das Bild bleibt dann leer.
+    /// </summary>
+    [JSInvokable]
+    public async Task<string?> ResolveResourceUrl(string reference)
+    {
+        if (picker is null || string.IsNullOrEmpty(reference))
+        {
+            return null;
+        }
+
+        try
+        {
+            var url = await picker.ResolveUrlAsync(reference);
+            if (url is null)
+            {
+                Logger.LogWarning("Editor {EditorId}: the reference {Reference} could not be resolved by the media picker.", editorId, reference);
+            }
+
+            return url;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Editor {EditorId}: resolving the reference {Reference} failed.", editorId, reference);
             return null;
         }
     }

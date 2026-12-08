@@ -19,5 +19,6 @@
     <!-- Der Anmeldeweg anonymer Freigaben und Ad-hoc-Tickets liegt in Extras; ohne diese Referenz
          liesse sich AnonymousAssetAuthenticationHandler nur beschreiben, nicht pruefen. -->
     <ProjectReference Include="..\ITVComponents.WebCoreToolkit.Extras\ITVComponents.WebCoreToolkit.Extras.csproj" />
+    <ProjectReference Include="..\ITVComponents.WebCoreToolkit.ServiceShared\ITVComponents.WebCoreToolkit.ServiceShared.csproj" />
   </ItemGroup>
 </Project>

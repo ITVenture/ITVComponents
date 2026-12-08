@@ -100,5 +100,54 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// die Umsetzung meldet den Grund dem Benutzer und protokolliert ihn.
         /// </summary>
         Task<string?> UploadAsync(MarkdownResourceUpload upload, CancellationToken ct = default);
+
+        /// <summary>
+        /// Der Verweis, der fuer einen von <see cref="UploadAsync"/> gelieferten Namen in den Text kommt. Standard:
+        /// <c>resource:{name}</c> - die Schreibweise der Hilfe-Bibliothek, wie sie der Editor bisher fest einsetzte.
+        /// </summary>
+        string ReferenceFor(string name) => "resource:" + name;
+
+        /// <summary>
+        /// Schema-Praefixe, die NICHT ueber <see cref="UrlPrefixes"/> aufgeloest werden koennen, sondern nur ueber
+        /// <see cref="ResolveUrlAsync"/> - etwa weil die Adresse ein frisch erzeugtes Token braucht. Der Editor
+        /// fragt fuer Bilder mit diesen Praefixen beim Server nach. Standard: keine.
+        /// </summary>
+        IReadOnlyCollection<string> ResolvedSchemes => Array.Empty<string>();
+
+        /// <summary>
+        /// Loest einen gespeicherten Verweis (<c>resource:name</c>, <c>file:...</c>) in die Adresse fuer die
+        /// ANZEIGE auf, oder null, wenn er nicht zu dieser Ablage gehoert bzw. nicht aufgeloest werden kann.
+        /// Standard: ueber <see cref="UrlPrefixes"/>, wie der Editor im Browser.
+        /// </summary>
+        Task<string?> ResolveUrlAsync(string reference, CancellationToken ct = default)
+            => Task.FromResult(MarkdownResourceUrls.ResolveByPrefix(reference, UrlPrefixes));
+    }
+
+    /// <summary>Hilfen rund um Verweise in Markdown-Text.</summary>
+    public static class MarkdownResourceUrls
+    {
+        /// <summary>
+        /// Loest <paramref name="reference"/> an einer Praefix-Tabelle auf - dieselbe Regel wie im Editor-Skript
+        /// (<c>resolveUrl</c>): Schema abschneiden, fuehrende Schraegstriche weg, Rest URL-kodiert anhaengen.
+        /// </summary>
+        /// <returns>die Adresse, oder null, wenn kein Praefix passt oder nach dem Schema nichts steht</returns>
+        public static string? ResolveByPrefix(string? reference, IReadOnlyDictionary<string, string>? prefixes)
+        {
+            if (string.IsNullOrEmpty(reference) || prefixes is null)
+            {
+                return null;
+            }
+
+            foreach (var (scheme, basePath) in prefixes)
+            {
+                if (reference.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+                {
+                    var name = reference.Substring(scheme.Length).Trim().TrimStart('/');
+                    return name.Length == 0 ? null : basePath + Uri.EscapeDataString(name);
+                }
+            }
+
+            return null;
+        }
     }
 }

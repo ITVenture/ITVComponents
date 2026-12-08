@@ -1,0 +1,103 @@
+@*
+    Datei-Auswahl fuer FileHandlerMarkdownResourcePicker: eine Datei vom Geraet waehlen. Die Bytes werden HIER
+    gelesen, bevor der Dialog schliesst - mit dem Dialog verschwindet auch das InputFile-Element, und an dessen
+    Datei-Referenz haengt der Lesezugriff.
+*@
+@namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
+@using System.IO
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.Logging
+@using global::MudBlazor
+@inject IJSRuntime JS
+@inject ILogger<MarkdownFilePickDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <InputFile id="@inputId" OnChange="OnFileSelected" accept="@Accept" style="display:none" />
+        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+            <MudButton StartIcon="@Icons.Material.Filled.AttachFile" Variant="Variant.Filled" Color="Color.Primary"
+                       OnClick="OpenPicker" Disabled="@busy">Choose file</MudButton>
+            @if (busy)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+            }
+        </MudStack>
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Dateifilter, z.B. <c>image/*</c>.</summary>
+    [Parameter] public string? Accept { get; set; }
+
+    /// <summary>Obergrenze fuer die gewaehlte Datei.</summary>
+    [Parameter] public long MaxBytes { get; set; } = 32L * 1024 * 1024;
+
+    private readonly string inputId = "itv_mdpick_" + Guid.NewGuid().ToString("N");
+    private bool busy;
+    private string? error;
+
+    private async Task OpenPicker()
+    {
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/ITVComponents.WebCoreToolkit.Blazor.MudBlazor/file-transfer.js");
+            await module.InvokeVoidAsync("clickInput", inputId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The file chooser of the Markdown image dialog could not be opened.");
+            error = "The file chooser could not be opened.";
+        }
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.Size > MaxBytes)
+        {
+            Logger.LogWarning("Markdown image dialog: {Name} ({Size} bytes) exceeds the limit of {Limit} bytes.", file.Name, file.Size, MaxBytes);
+            error = $"The file is too large (limit {MaxBytes / 1024 / 1024} MB).";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            var buffer = new MemoryStream();
+            await using (var stream = file.OpenReadStream(MaxBytes))
+            {
+                await stream.CopyToAsync(buffer);
+            }
+
+            buffer.Position = 0;
+            MudDialog.Close(DialogResult.Ok(new MarkdownResourceUpload
+            {
+                Content = buffer,
+                ContentType = file.ContentType,
+                FileName = file.Name
+            }));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Markdown image dialog: {Name} could not be read.", file.Name);
+            error = "The file could not be read.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

@@ -181,6 +181,54 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test
             Assert.AreEqual("logo", call.Arguments[3]);
         }
 
+        [TestMethod]
+        public void APickerParameterWinsOverTheRegisteredOne()
+        {
+            ArrangeWorkingEditor();
+            Services.AddScoped<IMarkdownResourcePicker>(_ => new StubPicker("/registered/"));
+
+            Render<MarkdownEditor>(p => p
+                .Add(x => x.Value, string.Empty)
+                .Add(x => x.ResourcePicker, new StubPicker("/customer/42/")));
+
+            var schemes = (IReadOnlyDictionary<string, string>)Value(InitOptions(), "schemes")!;
+            Assert.AreEqual("/customer/42/", schemes["resource:"],
+                "Ein Feld mit eigener Ablage darf seine Bilder nicht in der Hilfe-Bibliothek ablegen.");
+        }
+
+        [TestMethod]
+        public void AnotherPickerRebuildsTheEditor()
+        {
+            ArrangeWorkingEditor();
+            var cut = Render<MarkdownEditor>(p => p
+                .Add(x => x.Value, "Notiz")
+                .Add(x => x.ResourcePicker, new StubPicker("/customer/1/")));
+
+            cut.Render(p => p
+                .Add(x => x.Value, "Notiz")
+                .Add(x => x.ResourcePicker, new StubPicker("/customer/2/")));
+
+            var calls = editorModule.Invocations[Init];
+            Assert.AreEqual(2, calls.Count, "Knoepfe, Hochladen und Bilder haengen an der Ablage - der Editor muss neu aufgebaut werden.");
+            var schemes = (IReadOnlyDictionary<string, string>)Value(calls[1].Arguments[2]!, "schemes")!;
+            Assert.AreEqual("/customer/2/", schemes["resource:"]);
+            Assert.AreEqual("Notiz", Value(calls[1].Arguments[2]!, "value"));
+        }
+
+        [TestMethod]
+        public void ServerResolvedReferencesGoThroughThePicker()
+        {
+            ArrangeWorkingEditor();
+            var picker = new StubPicker("/x/") { Resolved = new[] { "file:" } };
+            var cut = Render<MarkdownEditor>(p => p
+                .Add(x => x.Value, string.Empty)
+                .Add(x => x.ResourcePicker, picker));
+
+            CollectionAssert.AreEqual(new[] { "file:" }, ((IEnumerable<string>)Value(InitOptions(), "resolveSchemes")!).ToArray());
+            var url = cut.InvokeAsync(() => cut.Instance.ResolveResourceUrl("file:M/R/1")).GetAwaiter().GetResult();
+            Assert.AreEqual("/File/c.token-for-file:M/R/1", url);
+        }
+
         /// <summary>Die Optionen, mit denen die Komponente den Editor aufgebaut hat.</summary>
         private object InitOptions()
         {
@@ -198,8 +246,19 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test
         /// <summary>Eine Ablage, die es gibt - mehr braucht dieser Test von ihr nicht.</summary>
         private sealed class StubPicker : IMarkdownResourcePicker
         {
+            public StubPicker(string basePath = "/t/help/res/")
+            {
+                UrlPrefixes = new Dictionary<string, string> { ["resource:"] = basePath };
+            }
+
             public IReadOnlyDictionary<string, string> UrlPrefixes { get; }
-                = new Dictionary<string, string> { ["resource:"] = "/t/help/res/" };
+
+            public IReadOnlyCollection<string> Resolved { get; init; } = Array.Empty<string>();
+
+            public IReadOnlyCollection<string> ResolvedSchemes => Resolved;
+
+            public Task<string?> ResolveUrlAsync(string reference, CancellationToken ct = default)
+                => Task.FromResult<string?>("/File/c.token-for-" + reference);
 
             public Task<bool> CanPickAsync(CancellationToken ct = default) => Task.FromResult(true);
 

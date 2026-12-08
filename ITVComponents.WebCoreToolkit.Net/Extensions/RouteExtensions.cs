@@ -180,7 +180,13 @@ namespace ITVComponents.WebCoreToolkit.Net.Extensions
         /// </summary>
         /// <param name="builder">the endpoint-builder used for adding the route</param>
         /// <param name="explicitTenantParam">indicates whether to accept an explicit tenant parameter</param>
-        /// <param name="withAuthorization">indicates whether tho secure the endpoint</param>
+        /// <param name="withAuthorization">
+        /// true: <c>/File/...</c> with sign-in required and the reason permissions checked.
+        /// false: <c>/AnonymousFile/...</c> INSTEAD - no sign-in, but only for handlers marked <c>[AllowAnonymous]</c> and
+        /// only for their <c>LegalAnonymousReasons</c> (see <c>AnonymousFileAccess</c>). Call the method twice to offer
+        /// both. Until 5.0.0-PRE292 false opened <c>/File/</c> itself without any check (Leitfaden &#167;142).
+        /// </param>
+        /// <param name="fromQuery">the download takes the token from the query (<c>?FileToken=</c>) instead of the path</param>
         /// <param name="configureUpload">indicates whether to use upload-features</param>
         /// <param name="configureDownload">indicates whether to use download features</param>
         public static void UseFileServices(this WebApplication builder, string explicitTenantParam, bool withAuthorization = true, bool fromQuery=false, Action<IEndpointConventionBuilder> configureUpload = null, Action<IEndpointConventionBuilder> configureDownload = null)
@@ -213,19 +219,19 @@ namespace ITVComponents.WebCoreToolkit.Net.Extensions
             }
             else
             {
-                upload = builder.MapPost($"{(forExplicitTenants ? $"/{{{explicitTenantParam}:permissionScope}}" : "")}/File/{{UploadModule:alpha}}/{{UploadReason:alpha}}", FileServiceHandler.PostNoAuth)
-                    .Accepts<MultipartFileModel>("multipart/form-data");
+                upload = builder.MapPost($"{(forExplicitTenants ? $"/{{{explicitTenantParam}:permissionScope}}" : "")}/AnonymousFile/{{UploadModule:alpha}}/{{UploadReason:alpha}}", FileServiceHandler.PostNoAuth)
+                    .Accepts<MultipartFileModel>("multipart/form-data").AllowAnonymous();
                 if (!fromQuery)
                 {
                     download = builder.MapGet(
-                        $"{(forExplicitTenants ? $"/{{{explicitTenantParam}:permissionScope}}" : "")}/File/{{**FileToken}}",
-                        FileServiceHandler.GetNoAuth);
+                        $"{(forExplicitTenants ? $"/{{{explicitTenantParam}:permissionScope}}" : "")}/AnonymousFile/{{**FileToken}}",
+                        FileServiceHandler.GetNoAuth).AllowAnonymous();
                 }
                 else
                 {
                     download = builder.MapGet(
-                        $"{(forExplicitTenants ? $"/{{{explicitTenantParam}:permissionScope}}" : "")}/File",
-                        FileServiceHandler.GetQueryNoAuth);
+                        $"{(forExplicitTenants ? $"/{{{explicitTenantParam}:permissionScope}}" : "")}/AnonymousFile",
+                        FileServiceHandler.GetQueryNoAuth).AllowAnonymous();
                 }
             }
 

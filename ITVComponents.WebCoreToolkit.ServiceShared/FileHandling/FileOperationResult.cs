@@ -33,6 +33,20 @@ namespace ITVComponents.WebCoreToolkit.ServiceShared.FileHandling
         public IReadOnlyList<FileError> Errors { get; set; } = Array.Empty<FileError>();
 
         /// <summary>
+        /// The identifiers under which an upload stored its files - the value a later download passes as
+        /// <c>FileIdentifier</c>. A handler sets it through <see cref="Stored"/>; the file-service collects the
+        /// identifiers of all files of one upload into its own result. Empty when the handler does not report them.
+        /// </summary>
+        public IReadOnlyList<string> StoredFileIdentifiers { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Creates a successful upload result that names the identifier the file was stored under - needed by callers
+        /// that refer to the file afterwards (e.g. an image inserted into Markdown).
+        /// </summary>
+        public static FileOperationResult Stored(string fileIdentifier)
+            => new FileOperationResult { Success = true, StoredFileIdentifiers = new[] { fileIdentifier } };
+
+        /// <summary>
         /// Creates a successful result.
         /// </summary>
         public static FileOperationResult Ok() => new FileOperationResult { Success = true };

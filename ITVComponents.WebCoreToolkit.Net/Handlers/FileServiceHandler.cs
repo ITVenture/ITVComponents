@@ -275,6 +275,16 @@ namespace ITVComponents.WebCoreToolkit.Net.Handlers
                 fileToken = fileToken.Substring(0, forceRefreshIndicator);
             }
 
+            if (!TokenHelper.IsEncryptedToken(fileToken))
+            {
+                // A clear-text token names handler, reason and file as the caller likes - the reason then no longer
+                // limits which file is read. Only the server writes encrypted ones.
+                var plainLogger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(FileServiceHandler).FullName);
+                plainLogger.LogWarning("A clear-text file token for {Path} was rejected (Referer: {Referer}). File tokens have to be created encrypted (CompressToken with encrypt: true).",
+                    context.Request.Path.Value, context.Request.Headers.Referer.ToString());
+                return Results.NotFound();
+            }
+
             DownloadToken token;
             try
             {

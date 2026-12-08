@@ -201,10 +201,10 @@
                     }
                 }
 
-                return new FileUploadResult { Success = true, ContentType = response?.ContentType, Message = payload };
+                return new FileUploadResult { Success = true, ContentType = response?.ContentType, Message = payload, StoredFileIdentifiers = result.StoredFileIdentifiers };
             }
             case FileOperationCode.OK when result.Success:
-                return new FileUploadResult { Success = true, Message = "Upload complete." };
+                return new FileUploadResult { Success = true, Message = "Upload complete.", StoredFileIdentifiers = result.StoredFileIdentifiers };
             case FileOperationCode.UnAuthorized:
             case FileOperationCode.Forbid:
                 return new FileUploadResult { Success = false, Message = "Not authorized for this upload." };
@@ -239,5 +239,8 @@
         public bool Success { get; set; }
         public string? ContentType { get; set; }
         public string? Message { get; set; }
+
+        /// <summary>Die Identifier, unter denen der Handler die Dateien abgelegt hat (<c>FileOperationResult.Stored</c>).</summary>
+        public IReadOnlyList<string> StoredFileIdentifiers { get; set; } = Array.Empty<string>();
     }
 }

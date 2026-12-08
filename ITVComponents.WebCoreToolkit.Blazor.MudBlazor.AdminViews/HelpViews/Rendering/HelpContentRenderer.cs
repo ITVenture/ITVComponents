@@ -1,11 +1,7 @@
 using System;
-using System.IO;
+using ITVComponents.WebCoreToolkit.Blazor.SharedComponents;
 using ITVComponents.WebCoreToolkit.EntityFramework.HelpSystem;
 using ITVComponents.WebCoreToolkit.Routing;
-using Markdig;
-using Markdig.Renderers;
-using Markdig.Renderers.Html.Inlines;
-using Markdig.Syntax.Inlines;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.HelpViews.Rendering
 {
@@ -22,75 +18,46 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.HelpViews.Ren
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Builds on the shared <see cref="IMarkdownRenderer"/> of the base (Leitfaden &#167;143): raw HTML off, link and
+    /// image addresses restricted to safe schemes, no generic attributes. Only the help schemes are added here.
+    /// Media embeds (YouTube/Vimeo/video files) stay on for help content - it is written by administrators.
+    /// </remarks>
     public class HelpContentRenderer : IHelpContentRenderer
     {
-        // Advanced extensions (tables, autolinks, task lists, …). Raw inline/block HTML is DISABLED so help
-        // content — shown to anonymous users — cannot inject scripts/markup via MarkupString.
-        private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-            .UseAdvancedExtensions()
-            .DisableHtml()
-            .Build();
+        private const string ModuleScheme = "module:";
+
+        private static readonly MarkdownRenderOptions Options = new()
+        {
+            Features = MarkdownFeatures.Default | MarkdownFeatures.MediaEmbeds,
+            ReferenceSchemes = new[] { "resource:", "/resource/", ModuleScheme },
+            // Anonymous readers get the title text, not a link (they can't reach the module anyway).
+            UnlinkedClass = "itv-help-module-link",
+            ExternalLinksInNewTab = false
+        };
 
         private readonly IUrlFormat urlFormat;
+        private readonly IMarkdownRenderer renderer;
 
-        public HelpContentRenderer(IUrlFormat urlFormat)
+        public HelpContentRenderer(IUrlFormat urlFormat, IMarkdownRenderer? renderer = null)
         {
             this.urlFormat = urlFormat;
+            this.renderer = renderer ?? MarkdownRenderer.Shared;
         }
 
         public string ToHtml(string? markdown, string? culture, bool userAuthenticated)
+            => renderer.ToHtml(markdown, Options, reference => Resolve(reference, culture, userAuthenticated));
+
+        private string? Resolve(string url, string? culture, bool authenticated)
         {
-            if (string.IsNullOrWhiteSpace(markdown))
+            if (url.StartsWith(ModuleScheme, StringComparison.OrdinalIgnoreCase))
             {
-                return string.Empty;
-            }
-
-            var document = Markdown.Parse(markdown, Pipeline);
-            using var writer = new StringWriter();
-            var renderer = new HtmlRenderer(writer);
-            Pipeline.Setup(renderer);
-            // Swap the default link renderer for our scheme-aware one (module: / resource:), configured per call.
-            renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new HelpLinkRenderer(culture, userAuthenticated, urlFormat));
-            renderer.Render(document);
-            writer.Flush();
-            return writer.ToString();
-        }
-    }
-
-    /// <summary>
-    /// Link renderer that understands the help schemes: <c>resource:</c> → the media resolver endpoint, and
-    /// <c>module:</c> → an internal tenant-scoped app link that is only clickable for signed-in users.
-    /// </summary>
-    internal sealed class HelpLinkRenderer : LinkInlineRenderer
-    {
-        private readonly string? culture;
-        private readonly bool authenticated;
-        private readonly IUrlFormat urlFormat;
-
-        public HelpLinkRenderer(string? culture, bool authenticated, IUrlFormat urlFormat)
-        {
-            this.culture = culture;
-            this.authenticated = authenticated;
-            this.urlFormat = urlFormat;
-        }
-
-        protected override void Write(HtmlRenderer renderer, LinkInline link)
-        {
-            var url = link.Url ?? string.Empty;
-
-            if (url.StartsWith("module:", StringComparison.OrdinalIgnoreCase))
-            {
-                var path = url.Substring("module:".Length).Trim();
-
-                // Anonymous readers get the title text, not a link (they can't reach the module anyway).
                 if (!authenticated)
                 {
-                    renderer.Write("<span class=\"itv-help-module-link\">");
-                    renderer.WriteChildren(link);
-                    renderer.Write("</span>");
-                    return;
+                    return null;
                 }
 
+                var path = url.Substring(ModuleScheme.Length).Trim();
                 if (path.Length != 0 && !path.StartsWith("/"))
                 {
                     path = "/" + path;
@@ -98,20 +65,14 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.HelpViews.Ren
 
                 // Prefix with the current tenant (path-segment mode) or nothing (cookie mode) — the canonical
                 // toolkit URL formatter resolves [SlashPermissionScope] to /{tenant} or "" accordingly.
-                link.Url = urlFormat.FormatUrl("[SlashPermissionScope]" + path);
-                base.Write(renderer, link);
-                return;
+                return urlFormat.FormatUrl("[SlashPermissionScope]" + path);
             }
 
-            if (TryResourceName(url, out var name))
-            {
-                // Same tenant-scoping as module: links — the resource endpoint is reached under the current
-                // tenant path segment (/{tenant}/help/res/...), so embedded media resolves against the tenant the
-                // reader is on. [SlashPermissionScope] expands to /{tenant} (path-segment mode) or "" (cookie mode).
-                link.Url = urlFormat.FormatUrl("[SlashPermissionScope]" + HelpRoutes.ResourceUrl(name, culture));
-            }
-
-            base.Write(renderer, link);
+            // Same tenant-scoping as module: links — the resource endpoint is reached under the current tenant path
+            // segment (/{tenant}/help/res/...), so embedded media resolves against the tenant the reader is on.
+            return TryResourceName(url, out var name)
+                ? urlFormat.FormatUrl("[SlashPermissionScope]" + HelpRoutes.ResourceUrl(name, culture))
+                : null;
         }
 
         private static bool TryResourceName(string url, out string name)

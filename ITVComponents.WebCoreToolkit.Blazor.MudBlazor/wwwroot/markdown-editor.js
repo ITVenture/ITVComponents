@@ -184,13 +184,13 @@ function resolveUrl(url, schemes) {
  * Die urspruengliche Adresse bleibt in data-itv-src stehen: ohne sie wuerde der zweite Durchlauf die
  * bereits aufgeloeste Adresse nicht mehr wiedererkennen.
  */
-function fixImages(root, schemes) {
-    if (!root || !schemes) {
+function fixImages(root, ctx) {
+    if (!root || !ctx) {
         return;
     }
     root.querySelectorAll('img').forEach(img => {
         const raw = img.getAttribute('data-itv-src') || img.getAttribute('src') || '';
-        const resolved = resolveUrl(raw, schemes);
+        const resolved = resolveUrl(raw, ctx.schemes) || resolveOnServer(raw, ctx);
         if (resolved && img.getAttribute('src') !== resolved) {
             img.setAttribute('data-itv-src', raw);
             img.setAttribute('src', resolved);
@@ -199,11 +199,43 @@ function fixImages(root, schemes) {
 }
 
 /**
+ * Verweise, die nur der Server aufloesen kann (`file:Modul/Zweck/Id` braucht ein frisch erzeugtes Token):
+ * einmal je Verweis nachfragen, die Antwort merken und danach neu durchlaufen. Bis dahin bleibt das Bild leer.
+ * Liefert die Adresse, wenn sie schon bekannt ist, sonst null.
+ */
+function resolveOnServer(url, ctx) {
+    if (!url || !ctx.resolveSchemes || ctx.resolveSchemes.length === 0 || !ctx.dotNetRef) {
+        return null;
+    }
+    const lower = url.toLowerCase();
+    if (!ctx.resolveSchemes.some(s => lower.startsWith(s.toLowerCase()))) {
+        return null;
+    }
+    if (ctx.cache.has(url)) {
+        return ctx.cache.get(url);
+    }
+    if (!ctx.pending.has(url)) {
+        ctx.pending.add(url);
+        ctx.dotNetRef.invokeMethodAsync('ResolveResourceUrl', url)
+            .then(resolved => {
+                ctx.cache.set(url, resolved || null);
+                if (resolved) {
+                    fixImages(ctx.root, ctx);
+                }
+            })
+            .catch(e => console.warn('[ITV] Markdown editor could not resolve ' + url + ':', e))
+            .finally(() => ctx.pending.delete(url));
+    }
+    return null;
+}
+
+/**
  * Haelt fixImages an der Anzeige dran: der Editor baut seinen Inhalt beim Tippen staendig neu auf.
  * Gebuendelt ueber requestAnimationFrame - eine Bearbeitung loest Dutzende Mutationen aus, und jede
  * einzeln zu beantworten hiesse, den Baum Dutzende Male zu durchlaufen.
  */
-function observeImages(root, schemes) {
+function observeImages(root, ctx) {
+    ctx.root = root;
     let scheduled = false;
     const observer = new MutationObserver(() => {
         if (scheduled) {
@@ -212,11 +244,11 @@ function observeImages(root, schemes) {
         scheduled = true;
         window.requestAnimationFrame(() => {
             scheduled = false;
-            fixImages(root, schemes);
+            fixImages(root, ctx);
         });
     });
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-    fixImages(root, schemes);
+    fixImages(root, ctx);
     return observer;
 }
 
@@ -275,7 +307,7 @@ function buildPickerButtons(pickers, onPick) {
 
 /**
  * Baut den Editor in das Element mit der Id auf.
- * options: { value, height, initialEditType, language, dark, readOnly, allowUpload, schemes, pickers,
+ * options: { value, height, initialEditType, language, dark, readOnly, allowUpload, schemes, resolveSchemes, pickers,
  *            assets: { css, darkCss, js, languageJs } }
  * Liefert true, wenn er steht. Scheitert es, WIRFT diese Funktion - der Grund landet damit ueber die
  * JSException auch im Server-Log und nicht nur in der Browser-Konsole. Die Komponente faengt das und
@@ -299,6 +331,10 @@ export async function init(id, dotNetRef, options) {
         destroy(id);
 
         const schemes = opts.schemes || null;
+        const resolveSchemes = Array.isArray(opts.resolveSchemes) ? opts.resolveSchemes : [];
+        const imageContext = (schemes && Object.keys(schemes).length !== 0) || resolveSchemes.length !== 0
+            ? { schemes: schemes, resolveSchemes: resolveSchemes, cache: new Map(), pending: new Set(), dotNetRef: dotNetRef }
+            : null;
         let timer = null;
         const entry = {};
 
@@ -344,7 +380,8 @@ export async function init(id, dotNetRef, options) {
             hooks: {
                 // Eingefuegte/gezogene Bilder. OHNE diesen Haken schriebe der Editor sie als data:-URI
                 // in den Text - der landete in der Datenbank und in jeder Auslieferung. Hier gehen sie
-                // stattdessen in die Ressourcen-Bibliothek und kommen als `resource:name` zurueck.
+                // stattdessen in die Ablage und kommen als Verweis zurueck, den die Ablage bestimmt
+                // (`resource:name`, `file:Modul/Zweck/Id`).
                 addImageBlobHook: (blob, callback) => {
                     if (!opts.allowUpload) {
                         console.warn('[ITV] Markdown editor: image paste rejected (no upload target).');
@@ -357,9 +394,9 @@ export async function init(id, dotNetRef, options) {
                     // eingefuegter Screenshot risse sie ab.
                     const streamRef = DotNet.createJSStreamReference(blob);
                     dotNetRef.invokeMethodAsync('UploadResource', blob.name || null, blob.type || null, streamRef)
-                        .then(name => {
-                            if (name) {
-                                callback('resource:' + name, name);
+                        .then(reference => {
+                            if (reference && reference.url) {
+                                callback(reference.url, reference.text || '');
                             }
                         })
                         .catch(e => console.error('[ITV] Markdown editor: upload failed:', e));
@@ -383,7 +420,7 @@ export async function init(id, dotNetRef, options) {
 
         entry.editor = editor;
         entry.host = host;
-        entry.observer = schemes ? observeImages(host, schemes) : null;
+        entry.observer = imageContext ? observeImages(host, imageContext) : null;
         editors[id] = entry;
 
         setDark(id, opts.dark === null || opts.dark === undefined ? detectDark() : opts.dark === true);

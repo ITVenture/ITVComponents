@@ -1,0 +1,124 @@
+@*
+    Zeigt Markdown an - ausserhalb des Hilfesystems, auch fuer anonyme Leser (etwa die Beschreibung einer
+    Dienstleistung in der Online-Buchung). Gerendert wird ueber IMarkdownRenderer: rohes HTML ist immer aus,
+    Adressen laufen ueber eine Liste erlaubter Schemata - siehe dort. Bilder einer Ablage (resource:, file:)
+    loest dieselbe IMarkdownResourcePicker auf, mit der der MarkdownEditor sie eingefuegt hat.
+*@
+@namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Logging
+@inject IServiceProvider Services
+@inject ILogger<MarkdownView> Logger
+
+<div class="itv-markdown-view @Class" style="@Style">@((MarkupString)html)</div>
+
+@code {
+    /// <summary>Der Markdown-Text.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>
+    /// Die Ablage, deren Verweise aufgeloest werden. Ungesetzt die registrierte <see cref="IMarkdownResourcePicker"/>,
+    /// sofern <see cref="UseRegisteredResourcePicker"/>.
+    /// </summary>
+    [Parameter] public IMarkdownResourcePicker? ResourcePicker { get; set; }
+
+    /// <summary>Ohne <see cref="ResourcePicker"/> die registrierte Ablage nehmen (Standard: ja, wie der Editor).</summary>
+    [Parameter] public bool UseRegisteredResourcePicker { get; set; } = true;
+
+    /// <summary>Bilder einbetten; aus: Alt-Text.</summary>
+    [Parameter] public bool AllowImages { get; set; } = true;
+
+    /// <summary>
+    /// Bilder fremder Adressen einbetten. Fuer anonyme Seiten meist aus: dann erscheinen nur Bilder der Ablage und
+    /// relative Adressen, der Browser des Lesers laedt nichts von fremden Servern.
+    /// </summary>
+    [Parameter] public bool AllowExternalImages { get; set; } = true;
+
+    /// <summary>Verweise anklickbar; aus: nur Text.</summary>
+    [Parameter] public bool AllowLinks { get; set; } = true;
+
+    /// <summary>Fremde Verweise in neuem Fenster (<c>target="_blank"</c>, <c>rel="noopener noreferrer"</c>).</summary>
+    [Parameter] public bool ExternalLinksInNewTab { get; set; } = true;
+
+    /// <summary>Die Markdig-Erweiterungen; Einbettungen (<see cref="MarkdownFeatures.MediaEmbeds"/>) nur auf Wunsch.</summary>
+    [Parameter] public MarkdownFeatures Features { get; set; } = MarkdownFeatures.Default;
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string? Style { get; set; }
+
+    private string html = string.Empty;
+    private object? lastInputs;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var picker = ResolvePicker();
+        var inputs = (Value, picker, AllowImages, AllowExternalImages, AllowLinks, ExternalLinksInNewTab, Features);
+        if (Equals(inputs, lastInputs))
+        {
+            return;
+        }
+
+        lastInputs = inputs;
+        var options = new MarkdownRenderOptions
+        {
+            Features = Features,
+            AllowImages = AllowImages,
+            AllowExternalImages = AllowExternalImages,
+            AllowLinks = AllowLinks,
+            ExternalLinksInNewTab = ExternalLinksInNewTab,
+            ReferenceSchemes = picker is null
+                ? Array.Empty<string>()
+                : picker.UrlPrefixes.Keys.Concat(picker.ResolvedSchemes).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+        };
+
+        try
+        {
+            var renderer = Services.GetService<IMarkdownRenderer>() ?? MarkdownRenderer.Shared;
+            html = await renderer.ToHtmlAsync(Value, options, picker is null ? null : reference => ResolveAsync(picker, reference));
+        }
+        catch (Exception ex)
+        {
+            // Lieber eine leere Flaeche als eine abgebrochene Seite - aber mit Spur.
+            Logger.LogError(ex, "The Markdown text could not be rendered.");
+            html = string.Empty;
+        }
+    }
+
+    private IMarkdownResourcePicker? ResolvePicker()
+    {
+        if (ResourcePicker is not null || !UseRegisteredResourcePicker)
+        {
+            return ResourcePicker;
+        }
+
+        try
+        {
+            return Services.GetService<IMarkdownResourcePicker>();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The registered media picker could not be resolved; references stay unresolved.");
+            return null;
+        }
+    }
+
+    private async Task<string?> ResolveAsync(IMarkdownResourcePicker picker, string reference)
+    {
+        try
+        {
+            var url = await picker.ResolveUrlAsync(reference);
+            if (url is null)
+            {
+                Logger.LogWarning("The reference {Reference} could not be resolved; it is shown as text.", reference);
+            }
+
+            return url;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Resolving the reference {Reference} failed; it is shown as text.", reference);
+            return null;
+        }
+    }
+}

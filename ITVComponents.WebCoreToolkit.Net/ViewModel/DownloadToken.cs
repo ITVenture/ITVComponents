@@ -1,19 +1,12 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using ITVComponents.WebCoreToolkit.ServiceShared.Model;
 
 namespace ITVComponents.WebCoreToolkit.Net.ViewModel
 {
-    public class DownloadToken
+    /// <summary>
+    /// The download token of the MVC file endpoint. The members moved to <see cref="FileDownloadToken"/> (ServiceShared),
+    /// so Blazor code can build the same links; this type stays for existing callers.
+    /// </summary>
+    public class DownloadToken : FileDownloadToken
     {
-        public string DownloadReason { get; set; }
-        public string HandlerModuleName { get;set; }
-        public string FileIdentifier { get; set; }
-        public string DownloadName { get; set; }
-        public string ContentType { get; set; }
-        public string AssetKey { get; set; }
-        public bool FileDownload { get; set; }
     }
 }

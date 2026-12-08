@@ -41,6 +41,17 @@ namespace ITVComponents.WebCoreToolkit.Tokens
         }
 
         /// <summary>
+        /// Whether <paramref name="token"/> was written ENCRYPTED by <see cref="CompressToken{T}"/> (prefix <c>c.</c>).
+        /// </summary>
+        /// <remarks>
+        /// <see cref="DecompressToken{T}"/> reads clear-text tokens too. Where a token carries a decision - which
+        /// handler, which reason, which file - only an encrypted one comes from the server; a clear-text one anybody
+        /// can write. Endpoints that act on such tokens check this first.
+        /// </remarks>
+        public static bool IsEncryptedToken(string token)
+            => token != null && token.StartsWith("c.", StringComparison.Ordinal);
+
+        /// <summary>
         /// Reads a token written by <see cref="CompressToken{T}"/>.
         /// </summary>
         /// <param name="compressedToken">the token</param>

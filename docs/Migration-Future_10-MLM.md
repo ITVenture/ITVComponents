@@ -11304,3 +11304,142 @@ Die MiniStore-Umgehung (`PendingOnboardingCheck` in `Home.razor`) kann danach we
 
 **Tests:** `PendingSignInStepMiddlewareTests` (Umleitung, `PathBase`, Ausnahmen, Fehler, nicht-lokale Ziele),
 `PendingOnboardingSignInStepTest` (Ziel, Puffer je Benutzer, Umleitungs-Pause).
+
+## 142. Datei-Schnittstelle: anonymer Zugriff nur noch über `/AnonymousFile/`, Zweck erreicht den Handler, nur verschlüsselte Tokens — **kein Schema-Change; BREAKING für `withAuthorization:false` und selbst gebaute Klartext-Tokens**
+
+Quelle: Nebenbefund zu `docs/ISSUE-MiniStore-Markdown-PickerAndViewer.md`. Mit `UseFileServices(withAuthorization:
+false)` lief `/File/` ohne jede Prüfung: anonyme Aufrufer bremste nur das Laden des Plugins, angemeldete gar nichts
+mehr (`PermissionsForReason` wurde übersprungen). Unabhängig davon bekam der Handler nur den Identifier, nicht den
+Zweck, und `/File/` nahm auch **unverschlüsselte** Tokens an. Wer das Recht für einen Zweck hatte, konnte sich ein
+Token mit diesem Zweck und dem Identifier einer beliebigen anderen Datei des Handlers bauen.
+
+Jetzt gilt:
+- **Routen:** `UseFileServices(withAuthorization: true)` legt `/File/…` an wie bisher (Anmeldung, Zweck-Rechte).
+  `withAuthorization: false` legt **statt** dessen `/AnonymousFile/…` an (Upload, Download, Query-Variante, jeweils mit
+  Mandanten-Präfix; `.AllowAnonymous()`). Wer beides anbieten will, ruft die Methode zweimal auf. Im Net-WebPart
+  entspricht das `WithSecurity` (→ `/File/`) und `WithoutSecurity` (→ `/AnonymousFile/`); sind beide gesetzt, gibt es
+  beide Wege (bisher wurde `/File/` dann zweimal angelegt). Freigaben (SharedAsset) laufen weiter über
+  `/File/` unter dem Asset-Segment, sie brauchen keinen anonymen Weg.
+- **Schranken für anonyme Anfragen** (`DefaultFileServiceHandler`, vor dem Handler; jede Ablehnung = 404 mit Warnung
+  im Log):
+  1. das Plugin lädt ohne Anmeldung (Kennzeichnung `WebPlugin.AllowAnonymous`, Mandanten-Plugins nie, unverändert);
+  2. die Handler-Klasse trägt `[AllowAnonymous]` (`Microsoft.AspNetCore.Authorization`);
+  3. der Zweck steht in `LegalAnonymousReasons` (neu auf `IFileReasonPermissionProvider`, Vorgabe leer, ordinaler
+     Vergleich);
+  4. der Handler übernimmt die neue Überladung selbst (siehe unten). Die Standard-Umsetzung lehnt anonym mit
+     `NotSupportedException` ab, die Schnittstelle antwortet darauf mit 404.
+  Prüfung: `AnonymousFileAccess.IsPermitted(handler, reason, out denial)`.
+- **Der Handler kennt Zweck und Weg:** Neue Überladungen mit Standard-Umsetzung auf `IFileHandler` und
+  `IAsyncFileHandler`:
+  ```csharp
+  ReadFile(string fileIdentifier, ClaimsPrincipal principal, FileAccessContext access)
+  AddFile(string name, byte[] content, string uploadHint, ClaimsPrincipal principal,
+          FileAccessContext access, Func<string, byte[], bool> verifyNestedFile)
+  ```
+  `FileAccessContext` trägt `Reason`, `IsAnonymous` und `AssetKey`. Die Schnittstelle ruft nur noch diese beiden. Ihre
+  Standard-Umsetzung leitet angemeldete Anfragen an die bisherigen Überladungen weiter (mit/ohne Hint, mit/ohne Asset),
+  **bestehende Handler laufen unverändert**. Wer prüfen will, ob der Identifier zum Zweck passt, oder anonym bedienen
+  will, übernimmt die Überladung (bei einer Basisklasse: Schnittstelle in der abgeleiteten Klasse erneut nennen).
+- **Nur verschlüsselte Tokens:** Der Download (`/File/` und `/AnonymousFile/`) lehnt Tokens ohne Präfix `c.` ab
+  (Warnung „A clear-text file token … was rejected“, 404). Alle Token-Erzeuger im Toolkit verschlüsseln
+  (`CompressToken()` ohne `encrypt:false`). Prüfung: `TokenHelper.IsEncryptedToken`.
+- Ein Upload an einen nicht ladbaren Handler endet mit 404 und Warnung statt mit einer `NullReferenceException`.
+
+**Ein anonymer Handler, Skizze:**
+```csharp
+[AllowAnonymous]
+public class OfferingImageHandler : IAsyncFileHandler
+{
+    public string[] LegalAnonymousReasons => new[] { "OfferingImage" };
+
+    public async Task<FileReadResult> ReadFile(string fileIdentifier, ClaimsPrincipal principal, FileAccessContext access)
+    {
+        // Zweck und Identifier gegeneinander pruefen; anonym nur, was oeffentlich sein darf.
+        ...
+    }
+    // ... uebrige Mitglieder; AddFile mit FileAccessContext NICHT uebernehmen = kein anonymer Upload
+}
+```
+Dazu in der Plugin-Konfiguration die Kennzeichnung `AllowAnonymous` (nur globale Plugins) und im Host
+`UseFileServices(..., withAuthorization: false)` bzw. `NetPartOptions.WithoutSecurity = true`.
+
+**Breaking:**
+- Hosts mit `withAuthorization:false` verlieren `/File/` ohne Anmeldung; Links müssen auf `/AnonymousFile/` zeigen, und
+  die Handler brauchen Attribut, Zwecke und die Überladung. (Nach heutigem Stand gibt es keine anonymen Up- oder
+  Downloads.)
+- Selbst erzeugte Klartext-Tokens für `/File/` werden abgelehnt.
+
+**Tests:** `AnonymousFileAccessTests` (Schranke, Weiterleitung der Standard-Umsetzung, anonymer Download/Upload durch
+den `DefaultFileServiceHandler`, fehlender Handler, Token-Präfix).
+
+## 143. Markdown außerhalb der Hilfe: Ablage je Feld über einen FileHandler, gemeinsame Anzeige `MarkdownView` — **kein Schema-Change; additiv, Markdig zieht in die Basis**
+
+Quelle: `docs/ISSUE-MiniStore-Markdown-PickerAndViewer.md`. Der `MarkdownEditor` kannte nur die eine registrierte
+Bild-Ablage (mit den HelpViews die Hilfe-Bibliothek), und gerendert wurde Markdown nur im Hilfesystem.
+
+Jetzt gilt:
+- **Ablage je Feld:** `MarkdownEditor` hat den Parameter `ResourcePicker`. Gesetzt hat er Vorrang vor dem registrierten
+  `IMarkdownResourcePicker`, ungesetzt bleibt alles wie bisher. Wechselt die Instanz (anderer Datensatz im selben
+  Dialog), baut sich der Editor mit dem aktuellen Text neu auf.
+- **Vertrag `IMarkdownResourcePicker`** (alle neuen Mitglieder mit Standard-Umsetzung, bestehende Ablagen laufen
+  unverändert):
+  - `ReferenceFor(name)`: der Verweis für ein hochgeladenes Bild. Standard `resource:{name}`; bisher war das im
+    Skript fest verdrahtet.
+  - `ResolvedSchemes`: Präfixe, die nur der Server auflösen kann. Der Editor fragt dafür `ResolveResourceUrl`.
+  - `ResolveUrlAsync(reference)`: Verweis → Adresse für die Anzeige. Standard über `UrlPrefixes`
+    (`MarkdownResourceUrls.ResolveByPrefix`, dieselbe Regel wie im Skript).
+- **`FileHandlerMarkdownResourcePicker`** (Basis): Bilder über einen FileHandler der Datei-Schnittstelle.
+  ```razor
+  <MarkdownEditor @bind-Value="customer.Notes"
+                  ResourcePicker="@(new FileHandlerMarkdownResourcePicker(Services, "CustomerImages", "CustomerImage", $"customer:{customer.Id}"))" />
+  ```
+  - Im Text steht `file:{Modul}/{Zweck}/{Identifier}`, **ohne Token**. Ein Token ist mit dem Server-Schlüssel
+    verschlüsselt und überstünde weder Schlüsselwechsel noch Export oder Umzug. Beim Anzeigen entsteht ein frisches
+    Token für `/File/{token}`, unter einer Freigabe mit deren `AssetKey` (`SharedAssetCallContext`).
+    `TokenAsQuery = true` für Hosts mit `UseFileTokenFromQuery`.
+  - Hochladen (eingefügt, hineingezogen oder über den Knopf mit Dateiauswahl `MarkdownFilePickDialog`) läuft im
+    Circuit über `IFileServiceHandler.ProcessFileUpload`, also mit `UploadOptions` und Rechteprüfung. Der Bezug geht
+    als Upload-Hint mit.
+  - Ob der Knopf erscheint, entscheidet `IFileServiceHandler.CanAccessAsync` (neu): Handler ladbar und ein Recht des
+    Zwecks vorhanden.
+  - Voraussetzung im Host: das Net-WebPart mit `UseFileServices` (für die Anzeige über `/File/`).
+- **Was der FileHandler dafür liefern muss:**
+  - beim Hochladen den Identifier: `return FileOperationResult.Stored(id);` (neu; die Schnittstelle sammelt ihn in
+    `FileOperationResult.StoredFileIdentifiers`, auch `FileUpload.FileUploadResult` gibt ihn weiter). Ohne Identifier
+    meldet die Ablage einen Fehler ins Log;
+  - beim Lesen die Prüfung, ob der Identifier zum Zweck passt (`ReadFile(…, FileAccessContext access)`, §142);
+  - SVG nicht inline ausliefern oder über `UploadOptions` ausschließen (ein direkt geöffnetes SVG führt Skript aus).
+- **Anzeige `MarkdownView`** (Basis) über `IMarkdownRenderer` / `MarkdownRenderer` (Basis, Markdig):
+  ```razor
+  <MarkdownView Value="@offering.Description" ResourcePicker="@picker" AllowExternalImages="false" />
+  ```
+  Parameter: `Value`, `ResourcePicker` (sonst der registrierte, abschaltbar mit `UseRegisteredResourcePicker`),
+  `AllowImages`, `AllowExternalImages`, `AllowLinks`, `ExternalLinksInNewTab`, `Features`, `Class`, `Style`.
+  Bilder werden über `itv-mudblazor.css` auf die Breite begrenzt.
+- **Sicherheitsregeln des Renderers (nicht abschaltbar):**
+  - rohes HTML ist aus;
+  - Verweise nur relativ oder `http`/`https`/`mailto`/`tel`, Bilder nur relativ oder `http`/`https`. Alles andere,
+    auch `javascript:` in Autolinks und Link-Definitionen, erscheint als Text. Steuerzeichen zählen dabei nicht
+    (`java&#9;script:`);
+  - `GenericAttributes` gibt es nicht (`{onclick=…}`);
+  - `MediaEmbeds` (`iframe` für YouTube/Vimeo) nur auf Wunsch über `Features`;
+  - auch was ein Auflöser zurückgibt, durchläuft dieselbe Prüfung.
+- **Hilfe:** `HelpContentRenderer` baut darauf auf und ergänzt nur `resource:`, `/resource/` und `module:`. Neu im
+  Verhalten:
+  - `javascript:`- und andere unsichere Verweise in Hilfetexten werden zu Text;
+  - `{…}`-Attribute wirken nicht mehr;
+  - die Medien-Einbettungen der Hilfe funktionieren wieder (das Ersetzen des Link-Renderers hatte sie bisher still
+    verloren).
+- **Paket:** `Markdig` hängt jetzt an `ITVComponents.WebCoreToolkit.Blazor.MudBlazor`, die AdminViews beziehen es von
+  dort.
+
+**Breaking:**
+- `IHelpContentRenderer`/`HelpContentRenderer` gibt unsichere Adressen und `{…}`-Attribute nicht mehr aus.
+- `MarkdownEditor.UploadResource` (JSInvokable) liefert `{ url, text }` statt des Namens; wer das Skript selbst
+  anspricht, muss das nachziehen.
+- `ITVComponents.WebCoreToolkit.Net.ViewModel.DownloadToken` erbt jetzt von `FileDownloadToken` (ServiceShared) und
+  hat keine eigenen Mitglieder mehr. Quelltext, der es benutzt, bleibt gültig.
+
+**Tests:** `MarkdownRendererTest` (rohes HTML, gefährliche Adressen, Attribute, Bilder, Einbettungen, Auflöser,
+Verweisformat, Hilfe-Schemata), `MarkdownEditorStateTest` (Vorrang des Parameters, Neuaufbau bei Wechsel, Auflösung
+über den Server).

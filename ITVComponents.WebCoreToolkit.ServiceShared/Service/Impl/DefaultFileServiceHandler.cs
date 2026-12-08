@@ -75,12 +75,32 @@ namespace ITVComponents.WebCoreToolkit.ServiceShared.Service.Impl
                 var fileHandler = services.GetFileHandler(opScope, uploadModule);
                 var syncHandler = fileHandler as IFileHandler;
                 var asyncHandler = fileHandler as IAsyncFileHandler;
-                var requiredPermissions = fileHandler.PermissionsForReason(reason);
-                if (!withAuthorization || (requiredPermissions != null && requiredPermissions.Length != 0 &&
-                                           services.VerifyUserPermissions(requiredPermissions)))
+                if (syncHandler == null && asyncHandler == null)
+                {
+                    LogHandlerMissing("upload", uploadModule, reason, withAuthorization);
+                    return FileOperationResult.NotFound(new FileError("Handler", $"No file-handler '{uploadModule}' found."));
+                }
+
+                var anonymous = !withAuthorization;
+                var access = new FileAccessContext
+                {
+                    Reason = reason,
+                    IsAnonymous = anonymous,
+                    AssetKey = hasAsset ? assetKey : null
+                };
+                if (anonymous && !AnonymousFileAccess.IsPermitted(fileHandler, reason, out var anonymousDenial))
+                {
+                    logger.LogWarning("Anonymous file upload {Module}/{Reason} refused: {Denial}.", uploadModule, reason, anonymousDenial);
+                    return FileOperationResult.NotFound();
+                }
+
+                var requiredPermissions = anonymous ? null : fileHandler.PermissionsForReason(reason);
+                if (anonymous || (requiredPermissions != null && requiredPermissions.Length != 0 &&
+                                  services.VerifyUserPermissions(requiredPermissions)))
                 {
                     try
                     {
+                        var storedIdentifiers = new List<string>();
                         foreach (var section in files)
                         {
 
@@ -88,52 +108,24 @@ namespace ITVComponents.WebCoreToolkit.ServiceShared.Service.Impl
                             {
                                 if (VerifyFile(section.FileName, section.Content, options, out var deniedReason))
                                 {
-                                    FileOperationResult uploadResult;
-                                    if (string.IsNullOrEmpty(uploadHint))
-                                    {
-                                        if (asyncHandler != null)
-                                        {
-                                            uploadResult = await (!hasAsset
-                                                ? asyncHandler.AddFile(section.FileName, section.Content,
-                                                    principal?.Identity,
-                                                    (n, c) => VerifyFile(n, c, options, out _))
-                                                : asyncHandler.AddFile(section.FileName, section.Content, (string)assetKey,
-                                                    principal, (n, c) => VerifyFile(n, c, options, out _)));
-                                        }
-                                        else
-                                        {
-                                            uploadResult = !hasAsset
-                                                ? syncHandler.AddFile(section.FileName, section.Content, principal?.Identity,
-                                                    (n, c) => VerifyFile(n, c, options, out _))
-                                                : syncHandler.AddFile(section.FileName, section.Content, (string)assetKey,
-                                                    principal, (n, c) => VerifyFile(n, c, options, out _));
-                                        }
-                                    }
-                                    else
-                                    {
-                                        if (asyncHandler != null)
-                                        {
-                                            uploadResult = await (!hasAsset
-                                                ? asyncHandler.AddFile(section.FileName, section.Content, uploadHint,
-                                                    principal?.Identity)
-                                                : asyncHandler.AddFile(section.FileName, section.Content, uploadHint,
-                                                    (string)assetKey, principal));
-                                        }
-                                        else
-                                        {
-                                            uploadResult = !hasAsset
-                                                ? syncHandler.AddFile(section.FileName, section.Content, uploadHint,
-                                                    principal?.Identity)
-                                                : syncHandler.AddFile(section.FileName, section.Content, uploadHint, (string)assetKey,
-                                                    principal);
-                                        }
-                                    }
+                                    // One call for every combination: the contract's standard implementation
+                                    // picks the older overload (hint / asset) and refuses anonymous requests,
+                                    // unless the handler took the overload over.
+                                    Func<string, byte[], bool> verifyNested = (n, c) => VerifyFile(n, c, options, out _);
+                                    var uploadResult = asyncHandler != null
+                                        ? await asyncHandler.AddFile(section.FileName, section.Content, uploadHint, principal, access, verifyNested)
+                                        : syncHandler.AddFile(section.FileName, section.Content, uploadHint, principal, access, verifyNested);
 
                                     if (uploadResult is { Success: false })
                                     {
                                         return FileOperationResult.BadRequest(uploadResult.Errors == null || uploadResult.Errors.Count == 0
                                             ? "Upload failed."
                                             : string.Join(Environment.NewLine, uploadResult.Errors.Select(e => e.Message)));
+                                    }
+
+                                    if (uploadResult?.StoredFileIdentifiers is { Count: > 0 } stored)
+                                    {
+                                        storedIdentifiers.AddRange(stored);
                                     }
                                 }
                                 else
@@ -164,16 +156,23 @@ namespace ITVComponents.WebCoreToolkit.ServiceShared.Service.Impl
                         var arh = asyncHandler as IAsyncRespondingFileHandler;
                         if (rfh == null && arh == null)
                         {
-                            return FileOperationResult.Ok();
+                            return WithStored(FileOperationResult.Ok(), storedIdentifiers);
                         }
 
                         var uploadResponse = arh != null ? await arh.GetUploadResult() : rfh.GetUploadResult();
                         if (uploadResponse == null)
                         {
-                            return FileOperationResult.Ok();
+                            return WithStored(FileOperationResult.Ok(), storedIdentifiers);
                         }
 
-                        return FileOperationResult.OkWithContent(uploadResponse);
+                        return WithStored(FileOperationResult.OkWithContent(uploadResponse), storedIdentifiers);
+                    }
+                    catch (NotSupportedException ex) when (anonymous)
+                    {
+                        // The handler is marked and names the reason, but keeps the standard implementation of the
+                        // contract - which refuses anonymous uploads. Same answer as any other refusal.
+                        logger.LogWarning(ex, "Anonymous file upload {Module}/{Reason} refused by the handler itself.", uploadModule, reason);
+                        return FileOperationResult.NotFound();
                     }
                     catch (Exception ex)
                     {
@@ -210,6 +209,71 @@ namespace ITVComponents.WebCoreToolkit.ServiceShared.Service.Impl
         /// this call, the permission check runs against a user that does not exist and the message sends the
         /// search in the wrong direction.
         /// </remarks>
+        private static FileOperationResult WithStored(FileOperationResult result, List<string> storedIdentifiers)
+        {
+            result.StoredFileIdentifiers = storedIdentifiers.ToArray();
+            return result;
+        }
+
+        public Task<bool> CanAccessAsync(string module, string reason, bool hasAsset = false, string assetKey = null)
+        {
+            IDisposable assetAccess = null;
+            if (hasAsset && !string.IsNullOrEmpty(assetKey))
+            {
+                assetAccess = services.GetRequiredService<IImpersonationControl>().AsAssetAccessor(assetKey);
+            }
+
+            try
+            {
+                using var opScope = services.GetService<IWebPluginHelper>().CreateOperationScope();
+                var fileHandler = services.GetFileHandler(opScope, module);
+                if (fileHandler == null)
+                {
+                    LogHandlerMissing("access check", module, reason, true);
+                    return Task.FromResult(false);
+                }
+
+                var requiredPermissions = fileHandler.PermissionsForReason(reason);
+                var permitted = requiredPermissions is { Length: > 0 } && services.VerifyUserPermissions(requiredPermissions);
+                if (!permitted)
+                {
+                    logger.LogDebug("File access {Module}/{Reason} is not permitted for the current caller (asset: {HasAsset}).",
+                        module, reason, hasAsset);
+                }
+
+                return Task.FromResult(permitted);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Could not determine the access to file-handler {Module}/{Reason}; treated as not permitted.", module, reason);
+                return Task.FromResult(false);
+            }
+            finally
+            {
+                assetAccess?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Reports a handler that could not be resolved. On the anonymous route the usual cause is the plugin load
+        /// itself: without a signed-in user a plugin loads only when it is marked <c>AllowAnonymous</c> in its
+        /// configuration, and tenant plugins never do.
+        /// </summary>
+        private void LogHandlerMissing(string operation, string module, string reason, bool withAuthorization)
+        {
+            if (!withAuthorization)
+            {
+                logger.LogWarning(
+                    "Anonymous file {Operation} {Module}/{Reason}: no file-handler could be loaded. Without a signed-in user a " +
+                    "plugin loads only when its configuration is marked AllowAnonymous, and tenant plugins never are.",
+                    operation, module, reason);
+                return;
+            }
+
+            logger.LogWarning("File {Operation} {Module}/{Reason}: no file-handler with this name could be loaded.",
+                operation, module, reason);
+        }
+
         private void LogDeniedTransfer(string operation, string module, string reason, string identifier,
             string[] requiredPermissions, bool authenticated, string assetKey)
         {
@@ -261,25 +325,42 @@ namespace ITVComponents.WebCoreToolkit.ServiceShared.Service.Impl
                     var asyncHandler = fileHandler as IAsyncFileHandler;
                     if (syncHandler == null && asyncHandler == null)
                     {
+                        LogHandlerMissing("download", downloadModule, reason, withAuthorization);
                         return FileOperationResult.NotFound(new FileError("Handler", $"No file-handler '{downloadModule}' found."));
                     }
 
-                    var requiredPermissions = fileHandler.PermissionsForReason(reason);
-                    if (!withAuthorization || (requiredPermissions != null && requiredPermissions.Length != 0 &&
-                                               services.VerifyUserPermissions(requiredPermissions)))
+                    var anonymous = !withAuthorization;
+                    var access = new FileAccessContext
+                    {
+                        Reason = reason,
+                        IsAnonymous = anonymous,
+                        AssetKey = hasAsset ? assetKey : null
+                    };
+                    if (anonymous && !AnonymousFileAccess.IsPermitted(fileHandler, reason, out var anonymousDenial))
+                    {
+                        logger.LogWarning("Anonymous file download {Module}/{Reason}/{Identifier} refused: {Denial}.",
+                            downloadModule, reason, fileIdentifier, anonymousDenial);
+                        return FileOperationResult.NotFound();
+                    }
+
+                    var requiredPermissions = anonymous ? null : fileHandler.PermissionsForReason(reason);
+                    if (anonymous || (requiredPermissions != null && requiredPermissions.Length != 0 &&
+                                      services.VerifyUserPermissions(requiredPermissions)))
                     {
                         FileReadResult readResult;
-                        if (asyncHandler != null)
+                        try
                         {
-                            readResult = !hasAsset
-                                ? await asyncHandler.ReadFile(fileIdentifier, principal?.Identity)
-                                : await asyncHandler.ReadFile(fileIdentifier, principal, assetKey);
+                            readResult = asyncHandler != null
+                                ? await asyncHandler.ReadFile(fileIdentifier, principal, access)
+                                : syncHandler.ReadFile(fileIdentifier, principal, access);
                         }
-                        else
+                        catch (NotSupportedException ex) when (anonymous)
                         {
-                            readResult = !hasAsset
-                                ? syncHandler.ReadFile(fileIdentifier, principal?.Identity)
-                                : syncHandler.ReadFile(fileIdentifier, principal, assetKey);
+                            // Marked and reason named, but the handler kept the standard implementation of the
+                            // contract, which refuses anonymous downloads.
+                            logger.LogWarning(ex, "Anonymous file download {Module}/{Reason}/{Identifier} refused by the handler itself.",
+                                downloadModule, reason, fileIdentifier);
+                            return FileOperationResult.NotFound();
                         }
 
                         if (readResult is { Success: true, FileContent: not null })

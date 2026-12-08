@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Claims;
 
 namespace ITVComponents.WebCoreToolkit.ServiceShared.FileHandling
 {
     /// <summary>
     /// Framework-neutral carrier for a file/stream that a FileHandler serves back to the caller.
-    /// Used by both the read-/download-path (<see cref="IFileHandler.ReadFile"/> /
-    /// <see cref="IAsyncFileHandler.ReadFile"/>) and the post-upload response of a
+    /// Used by both the read-/download-path (<see cref="IFileHandler.ReadFile(string, ClaimsPrincipal, FileAccessContext)"/> /
+    /// <see cref="IAsyncFileHandler.ReadFile(string, ClaimsPrincipal, FileAccessContext)"/>) and the post-upload response of a
     /// <see cref="IRespondingFileHandler"/> / <see cref="IAsyncRespondingFileHandler"/>.
     /// The host edge (MVC / Blazor) renders it: MVC maps it onto an <c>IResult</c>,
     /// Blazor streams the content to the browser.
