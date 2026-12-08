@@ -11497,7 +11497,7 @@ Notiz wirkten unpassend.
 **Wo es wirkt:**
 - `MarkdownRenderer`/`MarkdownView` und damit die Hilfe: neu `MarkdownImageSize` (`Split`, `WithSize`, `CssClass`).
   Ein Verweis wird ohne Anhang aufgelöst; der Auflöser sieht `file:M/R/a.png`, nicht `…#size=50`.
-- Editor, WYSIWYG: Klick auf ein Bild öffnet eine kleine Leiste mit `25 %`, `50 %`, `75 %`, `Original`. Die Wahl
+- Editor, WYSIWYG: Klick auf ein Bild öffnet an der Mausposition eine kleine Leiste mit `25 %`, `50 %`, `75 %`, `Original`. Die Wahl
   ändert die Adresse am Bild, also den gespeicherten Text. Im Nur-Lesen-Modus gibt es die Leiste nicht.
 - Editor, Markdown-Modus: den Anhang von Hand schreiben; die Vorschau zeigt die Grösse.
 - CSS in `itv-mudblazor.css`; im Editor sind Bilder jetzt ebenfalls auf die Feldbreite begrenzt.

@@ -270,7 +270,7 @@ function closeSizeBar() {
     }
 }
 
-function showSizeBar(img, current, choose) {
+function showSizeBar(img, current, choose, pointer) {
     closeSizeBar();
     const bar = document.createElement('div');
     bar.className = 'itv-md-img-size';
@@ -291,10 +291,23 @@ function showSizeBar(img, current, choose) {
         });
         bar.appendChild(button);
     });
+    // An der Mausposition, nicht an der Oberkante des Bildes: die kann bei einem grossen Bild ausserhalb des
+    // sichtbaren Bereichs liegen. Erst einhaengen, dann messen und in den sichtbaren Bereich schieben.
     const rect = img.getBoundingClientRect();
-    bar.style.left = Math.max(4, rect.left) + 'px';
-    bar.style.top = Math.max(4, rect.top - 36) + 'px';
+    const x = pointer && Number.isFinite(pointer.clientX) ? pointer.clientX : rect.left;
+    const y = pointer && Number.isFinite(pointer.clientY) ? pointer.clientY : rect.top;
+    bar.style.left = '0px';
+    bar.style.top = '0px';
     document.body.appendChild(bar);
+    const margin = 4;
+    const width = bar.offsetWidth;
+    const height = bar.offsetHeight;
+    const left = Math.min(Math.max(margin, x - width / 2), window.innerWidth - width - margin);
+    // Lieber ueber dem Zeiger (verdeckt nicht, worauf man gerade schaut); passt es nicht, darunter.
+    const above = y - height - 8;
+    const top = above >= margin ? above : Math.min(y + 12, window.innerHeight - height - margin);
+    bar.style.left = Math.max(margin, left) + 'px';
+    bar.style.top = Math.max(margin, top) + 'px';
     openSizeBar = bar;
 
     const dismiss = e => {
@@ -370,7 +383,7 @@ function referenceImagePlugin(ctx) {
                 }
                 if (!ctx.readOnly) {
                     img.classList.add('itv-md-img-sizable');
-                    img.addEventListener('click', () => showSizeBar(img, size, chosen => {
+                    img.addEventListener('click', e => showSizeBar(img, size, chosen => {
                         const pos = typeof getPos === 'function' ? getPos() : undefined;
                         if (pos === undefined || pos === null) {
                             console.warn('[ITV] Markdown editor: image position unknown, size not changed.');
@@ -383,7 +396,7 @@ function referenceImagePlugin(ctx) {
                         }
                         view.dispatch(view.state.tr.setNodeMarkup(pos, null,
                             Object.assign({}, current.attrs, { imageUrl: withSize(current.attrs.imageUrl, chosen) })));
-                    }));
+                    }, e));
                 }
                 // Das src setzen wir selbst (auch fixImages spaeter) - keine Aenderung am Dokument.
                 return { dom: img, ignoreMutation: () => true, destroy: closeSizeBar };
