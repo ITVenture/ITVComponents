@@ -233,6 +233,54 @@
     cursor: pointer;
 }
 
+/* Bildgroesse im Markdown (#size=25|50|75 an der Adresse, Leitfaden §146) - im Editor (WYSIWYG und
+   Vorschau) wie in der MarkdownView. Prozent der Feldbreite; ohne Klasse Originalgroesse, hoechstens feldbreit. */
+img.itv-md-img-25 { width: 25%; height: auto; }
+img.itv-md-img-50 { width: 50%; height: auto; }
+img.itv-md-img-75 { width: 75%; height: auto; }
+
+.itv-markdown-editor img {
+    max-width: 100%;
+    height: auto;
+}
+
+.itv-markdown-editor img.itv-md-img-sizable {
+    cursor: pointer;
+}
+
+/* Die Leiste mit den Stufen, die ein Klick auf ein Bild im WYSIWYG oeffnet. Haengt am body (position:fixed),
+   damit sie kein Ueberlauf des Editors abschneidet. */
+.itv-md-img-size {
+    position: fixed;
+    z-index: 2000;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 4px;
+    background: var(--mud-palette-surface, #fff);
+    border: 1px solid var(--mud-palette-lines-default, rgba(0, 0, 0, 0.12));
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.itv-md-img-size button {
+    border: none;
+    background: transparent;
+    color: var(--mud-palette-text-primary, inherit);
+    padding: 2px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 0.8125rem;
+}
+
+.itv-md-img-size button:hover {
+    background: var(--mud-palette-action-default-hover, rgba(0, 0, 0, 0.06));
+}
+
+.itv-md-img-size button.itv-md-img-size-active {
+    background: var(--mud-palette-primary, #594ae2);
+    color: var(--mud-palette-primary-text, #fff);
+}
+
 /* MarkdownView: der Inhalt kommt ueber MarkupString, scoped CSS erreicht ihn nicht. */
 .itv-markdown-view img,
 .itv-markdown-view video,

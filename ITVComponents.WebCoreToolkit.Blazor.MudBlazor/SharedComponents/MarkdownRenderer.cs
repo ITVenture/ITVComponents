@@ -180,7 +180,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
             => options.ReferenceSchemes.Count == 0
                 ? Enumerable.Empty<string>()
                 : document.Descendants<LinkInline>()
-                    .Select(l => l.Url)
+                    .Select(l => l.IsImage ? MarkdownImageSize.Split(l.Url, out _) : l.Url)
                     .Where(u => !string.IsNullOrEmpty(u) && IsReference(u!, options))
                     .Distinct(StringComparer.Ordinal)
                     .ToList()!;
@@ -270,6 +270,12 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
             protected override void Write(HtmlRenderer renderer, LinkInline link)
             {
                 var url = link.Url ?? string.Empty;
+                int? size = null;
+                if (link.IsImage)
+                {
+                    url = MarkdownImageSize.Split(url, out size);
+                }
+
                 var isReference = IsReference(url, options);
                 var target = isReference
                     ? resolved.TryGetValue(url, out var r) ? r : null
@@ -288,6 +294,11 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
                     }
 
                     link.Url = target;
+                    if (size is { } percent)
+                    {
+                        link.GetAttributes().AddClass(MarkdownImageSize.CssClass(percent));
+                    }
+
                     base.Write(renderer, link);
                     return;
                 }
@@ -339,5 +350,50 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
                 base.Write(renderer, link);
             }
         }
+    }
+    /// <summary>
+    /// Die Groesse eines Bildes im Markdown-Text (Leitfaden &#167;146): ein Anhang <c>#size=25|50|75</c> an der Adresse,
+    /// Prozent der Feldbreite. Ohne Anhang erscheint das Bild in Originalgroesse (hoechstens feldbreit).
+    /// </summary>
+    /// <remarks>
+    /// Feste Stufen statt Pixel: sie passen sich der Breite an, und die Anzeige setzt nur eine bekannte CSS-Klasse
+    /// (<c>itv-md-img-50</c>), nie ein <c>style</c> aus dem Text. Dieselbe Regel steht in <c>markdown-editor.js</c>.
+    /// </remarks>
+    public static class MarkdownImageSize
+    {
+        /// <summary>Die erlaubten Stufen in Prozent.</summary>
+        public static readonly IReadOnlyList<int> Sizes = new[] { 25, 50, 75 };
+
+        private const string Marker = "#size=";
+
+        /// <summary>Trennt den Groessen-Anhang ab; liefert die Adresse ohne ihn.</summary>
+        public static string Split(string? url, out int? size)
+        {
+            size = null;
+            if (string.IsNullOrEmpty(url))
+            {
+                return url ?? string.Empty;
+            }
+
+            var at = url.LastIndexOf(Marker, StringComparison.OrdinalIgnoreCase);
+            if (at < 0 || !int.TryParse(url.AsSpan(at + Marker.Length), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var value) || !Sizes.Contains(value))
+            {
+                return url;
+            }
+
+            size = value;
+            return url.Substring(0, at);
+        }
+
+        /// <summary>Haengt die Groesse an (<c>null</c> = Originalgroesse, entfernt den Anhang).</summary>
+        public static string WithSize(string url, int? size)
+        {
+            var bare = Split(url, out _);
+            return size is { } value && Sizes.Contains(value) ? bare + Marker + value.ToString(System.Globalization.CultureInfo.InvariantCulture) : bare;
+        }
+
+        /// <summary>Die CSS-Klasse der Stufe.</summary>
+        public static string CssClass(int size) => "itv-md-img-" + size.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }

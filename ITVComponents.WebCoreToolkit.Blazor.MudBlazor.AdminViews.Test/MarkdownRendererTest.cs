@@ -148,6 +148,60 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test
             Assert.IsNull(MarkdownResourceUrls.ResolveByPrefix("file:x/y/z", prefixes));
         }
 
+        #region image size (#size=25|50|75)
+
+        [TestMethod]
+        public void ImageSizeBecomesAClass_NotPartOfTheAddress()
+        {
+            var html = Renderer.ToHtml("![a](/img/a.png#size=50) ![b](/img/b.png)");
+            StringAssert.Contains(html, "src=\"/img/a.png\"");
+            StringAssert.Contains(html, "class=\"itv-md-img-50\"");
+            Assert.IsFalse(html.Contains("size="), html);
+            Assert.AreEqual(1, Count(html, "itv-md-img-"), "only the sized image: " + html);
+        }
+
+        [TestMethod]
+        public void UnknownSizesAreLeftAlone()
+        {
+            var html = Renderer.ToHtml("![a](/img/a.png#size=33)");
+            StringAssert.Contains(html, "src=\"/img/a.png#size=33\"");
+            Assert.IsFalse(html.Contains("itv-md-img-"), html);
+        }
+
+        [TestMethod]
+        public async Task SizedReferencesAreResolvedWithoutTheSize()
+        {
+            var options = new MarkdownRenderOptions { ReferenceSchemes = new[] { FileHandlerMarkdownResourcePicker.Scheme } };
+            var asked = new List<string>();
+            var html = await Renderer.ToHtmlAsync("![Foto](file:M/R/a.png#size=25)", options, reference =>
+            {
+                asked.Add(reference);
+                return Task.FromResult<string?>("/t/File/c.TOKEN");
+            });
+
+            CollectionAssert.AreEqual(new[] { "file:M/R/a.png" }, asked);
+            StringAssert.Contains(html, "src=\"/t/File/c.TOKEN\"");
+            StringAssert.Contains(html, "class=\"itv-md-img-25\"");
+        }
+
+        [TestMethod]
+        public void LinksKeepTheirFragment()
+        {
+            var html = Renderer.ToHtml("[a](/page#size=50)");
+            StringAssert.Contains(html, "href=\"/page#size=50\"");
+        }
+
+        [TestMethod]
+        public void SizeSuffixRoundTrip()
+        {
+            Assert.AreEqual("file:M/R/a.png#size=75", MarkdownImageSize.WithSize("file:M/R/a.png#size=25", 75));
+            Assert.AreEqual("file:M/R/a.png", MarkdownImageSize.WithSize("file:M/R/a.png#size=25", null));
+            Assert.AreEqual("file:M/R/a.png", MarkdownImageSize.Split("file:M/R/a.png#size=50", out var size));
+            Assert.AreEqual(50, size);
+        }
+
+        #endregion
+
         #region file links follow the host's route form
 
         /// <summary>Jeder Aufruf am Datei-Dienst ist hier ein Testfehler: die Aufloesung baut nur das Token.</summary>

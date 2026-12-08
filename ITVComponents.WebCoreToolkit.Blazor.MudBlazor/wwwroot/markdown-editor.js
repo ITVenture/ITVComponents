@@ -190,7 +190,8 @@ function fixImages(root, ctx) {
     }
     root.querySelectorAll('img').forEach(img => {
         const raw = img.getAttribute('data-itv-src') || img.getAttribute('src') || '';
-        const resolved = resolveUrl(raw, ctx.schemes) || resolveOnServer(raw, ctx);
+        const base = splitSize(raw).url;
+        const resolved = resolveUrl(base, ctx.schemes) || resolveOnServer(base, ctx);
         if (resolved && img.getAttribute('src') !== resolved) {
             img.setAttribute('data-itv-src', raw);
             img.setAttribute('src', resolved);
@@ -227,6 +228,195 @@ function resolveOnServer(url, ctx) {
             .finally(() => ctx.pending.delete(url));
     }
     return null;
+}
+
+/**
+ * Bildgroesse im Text (Leitfaden §146): Anhang `#size=25|50|75` an der Adresse, Prozent der Feldbreite.
+ * Ohne Anhang Originalgroesse (hoechstens feldbreit). Dieselbe Regel steht in MarkdownImageSize (C#).
+ */
+const IMAGE_SIZES = [25, 50, 75];
+const SIZE_MARKER = '#size=';
+
+function splitSize(url) {
+    const value = url || '';
+    const at = value.toLowerCase().lastIndexOf(SIZE_MARKER);
+    if (at < 0) {
+        return { url: value, size: null };
+    }
+    const tail = value.substring(at + SIZE_MARKER.length);
+    const size = /^\d+$/.test(tail) ? parseInt(tail, 10) : NaN;
+    return IMAGE_SIZES.includes(size) ? { url: value.substring(0, at), size: size } : { url: value, size: null };
+}
+
+function withSize(url, size) {
+    const base = splitSize(url).url;
+    return IMAGE_SIZES.includes(size) ? base + SIZE_MARKER + size : base;
+}
+
+function sizeClass(size) {
+    return size ? 'itv-md-img-' + size : null;
+}
+
+/**
+ * Kleine Leiste neben einem angeklickten Bild im WYSIWYG: Stufen 25/50/75 % und Original. Die Wahl aendert die
+ * Adresse am Knoten (imageUrl) - also den Text, nicht nur die Anzeige.
+ */
+let openSizeBar = null;
+
+function closeSizeBar() {
+    if (openSizeBar) {
+        openSizeBar.remove();
+        openSizeBar = null;
+    }
+}
+
+function showSizeBar(img, current, choose) {
+    closeSizeBar();
+    const bar = document.createElement('div');
+    bar.className = 'itv-md-img-size';
+    const options = IMAGE_SIZES.map(s => ({ size: s, label: s + ' %' })).concat([{ size: null, label: 'Original' }]);
+    options.forEach(o => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = o.label;
+        if (o.size === current) {
+            button.classList.add('itv-md-img-size-active');
+        }
+        // mousedown statt click und ohne Fokuswechsel: der Editor soll seine Auswahl behalten.
+        button.addEventListener('mousedown', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeSizeBar();
+            choose(o.size);
+        });
+        bar.appendChild(button);
+    });
+    const rect = img.getBoundingClientRect();
+    bar.style.left = Math.max(4, rect.left) + 'px';
+    bar.style.top = Math.max(4, rect.top - 36) + 'px';
+    document.body.appendChild(bar);
+    openSizeBar = bar;
+
+    const dismiss = e => {
+        if (!openSizeBar || (e.type === 'mousedown' && openSizeBar.contains(e.target))) {
+            return;
+        }
+        if (e.type === 'keydown' && e.key !== 'Escape') {
+            return;
+        }
+        closeSizeBar();
+        document.removeEventListener('mousedown', dismiss, true);
+        document.removeEventListener('keydown', dismiss, true);
+        window.removeEventListener('scroll', dismiss, true);
+    };
+    // Erst nach dem aktuellen Klick scharf schalten, sonst schloesse er die Leiste gleich wieder.
+    window.setTimeout(() => {
+        document.addEventListener('mousedown', dismiss, true);
+        document.addEventListener('keydown', dismiss, true);
+        window.addEventListener('scroll', dismiss, true);
+    }, 0);
+}
+
+/** Fuer einen Attributwert in doppelten Anfuehrungszeichen. */
+function escapeAttribute(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** Ob url ein Verweis ist, den diese Seite aufloest (Praefix-Tabelle oder Server). */
+function isReference(url, ctx) {
+    if (!url || !ctx) {
+        return false;
+    }
+    const lower = splitSize(url).url.toLowerCase();
+    return (ctx.schemes && Object.keys(ctx.schemes).some(s => lower.startsWith(s.toLowerCase())))
+        || ctx.resolveSchemes.some(s => lower.startsWith(s.toLowerCase()));
+}
+
+/**
+ * Laesst Verweise (`resource:`, `file:`) gar nicht erst als src ins DOM.
+ *
+ * **Warum fixImages allein nicht reicht:** der Editor setzt `img.src = imageUrl` beim Erzeugen des Knotens,
+ * und der Browser beginnt sofort zu laden - lange bevor der MutationObserver (gebuendelt ueber
+ * requestAnimationFrame) die Adresse ersetzt. `file:Modul/Zweck/Id` wird dabei zu `file://modul/...`, eine
+ * fehlschlagende Anfrage je Bild und Neuaufbau. Hier entsteht das <img> darum nur mit data-itv-src; die echte
+ * Adresse setzt der Knoten selbst, sobald sie bekannt ist, sonst fixImages nach der Antwort des Servers.
+ *
+ * - WYSIWYG: eigene NodeView fuer `image`. Der Text bleibt unberuehrt - serialisiert wird aus den
+ *   Knoten-Attributen, nicht aus dem DOM (siehe fixImages).
+ * - Markdown-Vorschau: eigener HTML-Renderer fuer Bilder.
+ */
+function referenceImagePlugin(ctx) {
+    const resolvedNow = url => resolveUrl(url, ctx.schemes) || resolveOnServer(url, ctx);
+    return () => ({
+        wysiwygNodeViews: {
+            image: (node, view, getPos) => {
+                const img = document.createElement('img');
+                const imageUrl = node.attrs.imageUrl || '';
+                const { url, size } = splitSize(imageUrl);
+                if (node.attrs.altText) {
+                    img.setAttribute('alt', node.attrs.altText);
+                }
+                if (size) {
+                    img.classList.add(sizeClass(size));
+                }
+                if (isReference(url, ctx)) {
+                    img.setAttribute('data-itv-src', url);
+                    const resolved = resolvedNow(url);
+                    if (resolved) {
+                        img.setAttribute('src', resolved);
+                    }
+                } else {
+                    img.setAttribute('src', url);
+                }
+                if (!ctx.readOnly) {
+                    img.classList.add('itv-md-img-sizable');
+                    img.addEventListener('click', () => showSizeBar(img, size, chosen => {
+                        const pos = typeof getPos === 'function' ? getPos() : undefined;
+                        if (pos === undefined || pos === null) {
+                            console.warn('[ITV] Markdown editor: image position unknown, size not changed.');
+                            return;
+                        }
+                        const current = view.state.doc.nodeAt(pos);
+                        if (!current || current.type.name !== 'image') {
+                            console.warn('[ITV] Markdown editor: image node moved, size not changed.');
+                            return;
+                        }
+                        view.dispatch(view.state.tr.setNodeMarkup(pos, null,
+                            Object.assign({}, current.attrs, { imageUrl: withSize(current.attrs.imageUrl, chosen) })));
+                    }));
+                }
+                // Das src setzen wir selbst (auch fixImages spaeter) - keine Aenderung am Dokument.
+                return { dom: img, ignoreMutation: () => true, destroy: closeSizeBar };
+            }
+        },
+        toHTMLRenderers: {
+            image: (node, context) => {
+                const { url, size } = splitSize(node.destination || '');
+                const alt = context.getChildrenText(node);
+                context.skipChildren();
+                const attributes = { alt: alt };
+                if (isReference(url, ctx)) {
+                    attributes['data-itv-src'] = url;
+                    const resolved = resolvedNow(url);
+                    if (resolved) {
+                        attributes.src = resolved;
+                    }
+                } else {
+                    attributes.src = url;
+                }
+                if (node.title) {
+                    attributes.title = node.title;
+                }
+                // Der HTML-Puffer des Editors schreibt Attributwerte unveraendert zwischen Anfuehrungszeichen.
+                Object.keys(attributes).forEach(k => attributes[k] = escapeAttribute(attributes[k]));
+                const token = { type: 'openTag', tagName: 'img', selfClose: true, attributes: attributes };
+                if (size) {
+                    token.classNames = [sizeClass(size)];
+                }
+                return token;
+            }
+        }
+    });
 }
 
 /**
@@ -332,9 +522,10 @@ export async function init(id, dotNetRef, options) {
 
         const schemes = opts.schemes || null;
         const resolveSchemes = Array.isArray(opts.resolveSchemes) ? opts.resolveSchemes : [];
-        const imageContext = (schemes && Object.keys(schemes).length !== 0) || resolveSchemes.length !== 0
-            ? { schemes: schemes, resolveSchemes: resolveSchemes, cache: new Map(), pending: new Set(), dotNetRef: dotNetRef }
-            : null;
+        const hasReferences = (schemes && Object.keys(schemes).length !== 0) || resolveSchemes.length !== 0;
+        // Immer: die Bild-Darstellung (Groesse, Verweise) braucht ihn auch ohne Ablage.
+        const imageContext = { schemes: schemes, resolveSchemes: resolveSchemes, cache: new Map(), pending: new Set(),
+            dotNetRef: dotNetRef, root: host, readOnly: opts.readOnly === true };
         let timer = null;
         const entry = {};
 
@@ -376,6 +567,7 @@ export async function init(id, dotNetRef, options) {
             hideModeSwitch: false,
             language: opts.language || 'en-US',
             toolbarItems: toolbar,
+            plugins: [referenceImagePlugin(imageContext)],
             initialValue: opts.value || '',
             hooks: {
                 // Eingefuegte/gezogene Bilder. OHNE diesen Haken schriebe der Editor sie als data:-URI
@@ -420,7 +612,7 @@ export async function init(id, dotNetRef, options) {
 
         entry.editor = editor;
         entry.host = host;
-        entry.observer = imageContext ? observeImages(host, imageContext) : null;
+        entry.observer = hasReferences ? observeImages(host, imageContext) : null;
         editors[id] = entry;
 
         setDark(id, opts.dark === null || opts.dark === undefined ? detectDark() : opts.dark === true);

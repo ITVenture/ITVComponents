@@ -11463,3 +11463,47 @@ eigenen Schalter `TokenAsQuery`, der standardmässig aus war.
 `UseFileServices(..., fromQuery: true)` anlegt, setzt `FileLinkOptions.FileTokenAsQuery = true` selbst.
 
 **Tests:** `MarkdownRendererTest.FileLinksUseTheRouteFormOfTheHost` (Query, Pfad, ohne Net-WebPart, Vorrang am Picker).
+
+## 145. Markdown-Editor: Verweise (`file:`, `resource:`) werden nicht mehr als Bild-Adresse geladen — **kein Schema-Change; Fehlerbehebung zu §143, nur Skript**
+
+**Befund (Test MiniStore):** Im Editor erschien das Bild richtig, trotzdem ging je Bild eine Anfrage an
+`file://customerimages/CustomerImage/{id}`. Der WYSIWYG-Modus des TOAST-UI-Editors legt das `<img>` mit
+`src = imageUrl` an, und der Browser lädt sofort. Die Ersetzung durch die echte Adresse kam erst danach (der
+MutationObserver ist über `requestAnimationFrame` gebündelt). `file:Modul/…` liest der Browser als `file://modul/…`,
+also als Host. Bei `resource:` lief es genauso, die Anfrage scheiterte dort nur unauffälliger.
+
+**Änderung (`wwwroot/markdown-editor.js`):** Ist eine Bild-Ablage gesetzt, registriert der Editor ein Plugin.
+- WYSIWYG: eine eigene NodeView für `image`. Ein Verweis kommt nur als `data-itv-src` ins DOM. `src` bekommt das Bild
+  erst, wenn die Adresse bekannt ist, sofort (Präfix-Tabelle, Cache) oder nach der Antwort des Servers (`fixImages`).
+- Markdown-Vorschau: ein eigener HTML-Renderer für Bilder, nach derselben Regel.
+- Der gespeicherte Text bleibt unverändert. Serialisiert wird aus den Knoten-Attributen, nicht aus dem DOM.
+- Ein Verweis, den der Server nicht auflöst, zeigt den Alternativtext und erzeugt keine Anfrage.
+
+**Host:** nichts zu tun (Skript der Basis, mit dem Paket ausgeliefert; ggf. Browser-Cache leeren).
+
+## 146. Markdown: Bildgrösse in Stufen (25/50/75 %, Original) — **kein Schema-Change; additiv**
+
+**Wunsch (Test MiniStore):** Bilder erschienen immer in Originalgrösse (höchstens feldbreit); grosse Fotos in einer
+Notiz wirkten unpassend.
+
+**Schreibweise im Text:** ein Anhang an der Bild-Adresse, `![Foto](file:CustomerImages/CustomerImage/abc.png#size=50)`.
+- Erlaubt sind `25`, `50`, `75` (Prozent der Feldbreite). Ohne Anhang Originalgrösse, höchstens feldbreit.
+- Unbekannte Werte (`#size=33`) bleiben unverändert Teil der Adresse und wirken nicht.
+- Gilt für jede Bildquelle (`file:`, `resource:`, relativ, `https:`). Andere Markdown-Programme zeigen das Bild einfach
+  in voller Grösse.
+- Die Anzeige setzt nur eine CSS-Klasse (`itv-md-img-25|50|75`), nie ein `style` aus dem Text. Attribute wie
+  `{width=…}` bleiben abgeschaltet (§143).
+
+**Wo es wirkt:**
+- `MarkdownRenderer`/`MarkdownView` und damit die Hilfe: neu `MarkdownImageSize` (`Split`, `WithSize`, `CssClass`).
+  Ein Verweis wird ohne Anhang aufgelöst; der Auflöser sieht `file:M/R/a.png`, nicht `…#size=50`.
+- Editor, WYSIWYG: Klick auf ein Bild öffnet eine kleine Leiste mit `25 %`, `50 %`, `75 %`, `Original`. Die Wahl
+  ändert die Adresse am Bild, also den gespeicherten Text. Im Nur-Lesen-Modus gibt es die Leiste nicht.
+- Editor, Markdown-Modus: den Anhang von Hand schreiben; die Vorschau zeigt die Grösse.
+- CSS in `itv-mudblazor.css`; im Editor sind Bilder jetzt ebenfalls auf die Feldbreite begrenzt.
+
+**Hinweis:** Die eigene Bild-Darstellung im WYSIWYG (§145) gilt jetzt für jeden Editor, nicht nur für solche mit
+Bild-Ablage. Bilder mit Verweis-Link verlieren dort die eingebaute Link-Bearbeitung per Klick aufs Bild.
+
+**Tests:** `MarkdownRendererTest` (Klasse statt Anhang, unbekannte Werte, Auflösung ohne Anhang, Verweise behalten
+ihr Fragment, `WithSize`).
