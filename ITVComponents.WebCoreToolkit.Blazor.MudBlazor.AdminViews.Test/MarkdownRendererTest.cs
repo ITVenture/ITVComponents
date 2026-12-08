@@ -1,10 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.HelpViews.Rendering;
 using ITVComponents.WebCoreToolkit.Blazor.SharedComponents;
+using ITVComponents.Security;
 using ITVComponents.WebCoreToolkit.Routing;
+using ITVComponents.WebCoreToolkit.ServiceShared.Options;
+using ITVComponents.WebCoreToolkit.ServiceShared.Service;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test
@@ -138,6 +147,55 @@ namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.AdminViews.Test
             Assert.IsNull(MarkdownResourceUrls.ResolveByPrefix("resource:", prefixes));
             Assert.IsNull(MarkdownResourceUrls.ResolveByPrefix("file:x/y/z", prefixes));
         }
+
+        #region file links follow the host's route form
+
+        /// <summary>Jeder Aufruf am Datei-Dienst ist hier ein Testfehler: die Aufloesung baut nur das Token.</summary>
+        public class NoFileService : DispatchProxy
+        {
+            protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+                => throw new NotSupportedException($"{targetMethod?.Name} is not expected here.");
+        }
+
+        private sealed class NobodySignedIn : AuthenticationStateProvider
+        {
+            public override Task<AuthenticationState> GetAuthenticationStateAsync()
+                => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
+        }
+
+        private static FileHandlerMarkdownResourcePicker Picker(bool? hostTokenAsQuery, bool? pickerTokenAsQuery = null)
+        {
+            // Nur fuer CompressToken; greift einmal je Prozess.
+            PasswordSecurity.InitializeAes("markdown-renderer-test");
+            var services = new ServiceCollection();
+            services.AddSingleton(DispatchProxy.Create<IFileServiceHandler, NoFileService>());
+            services.AddSingleton<AuthenticationStateProvider, NobodySignedIn>();
+            services.AddSingleton<IUrlFormat, TenantUrls>();
+            services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+            if (hostTokenAsQuery is { } asQuery)
+            {
+                services.Configure<FileLinkOptions>(o => o.FileTokenAsQuery = asQuery);
+            }
+
+            return new FileHandlerMarkdownResourcePicker(services.BuildServiceProvider(), "CustomerImages", "CustomerImage")
+            {
+                TokenAsQuery = pickerTokenAsQuery
+            };
+        }
+
+        [TestMethod]
+        [DataRow(true, null, "/t/File?FileToken=c.", DisplayName = "host: query")]
+        [DataRow(false, null, "/t/File/c.", DisplayName = "host: path")]
+        [DataRow(null, null, "/t/File/c.", DisplayName = "no Net part: path")]
+        [DataRow(false, true, "/t/File?FileToken=c.", DisplayName = "explicit on the picker wins")]
+        public async Task FileLinksUseTheRouteFormOfTheHost(bool? host, bool? picker, string expectedStart)
+        {
+            var url = await Picker(host, picker).ResolveUrlAsync(FileHandlerMarkdownResourcePicker.FormatReference("CustomerImages", "CustomerImage", "a.png"));
+            Assert.IsNotNull(url);
+            Assert.IsTrue(url.StartsWith(expectedStart, StringComparison.Ordinal), url);
+        }
+
+        #endregion
 
         #region help renderer on top
 

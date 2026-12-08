@@ -8,11 +8,13 @@ using System.Threading.Tasks;
 using ITVComponents.WebCoreToolkit.Routing;
 using ITVComponents.WebCoreToolkit.ServiceShared.FileHandling;
 using ITVComponents.WebCoreToolkit.ServiceShared.Model;
+using ITVComponents.WebCoreToolkit.ServiceShared.Options;
 using ITVComponents.WebCoreToolkit.ServiceShared.Service;
 using ITVComponents.WebCoreToolkit.Tokens;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MudBlazor;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
@@ -33,8 +35,9 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
     /// <para>**Was der Handler liefern muss.** Beim Hochladen den Identifier ueber <c>FileOperationResult.Stored(id)</c>;
     /// ohne ihn kann kein Verweis entstehen. Beim Lesen sollte er pruefen, ob der Identifier zum Zweck passt
     /// (<c>FileAccessContext.Reason</c>, Leitfaden &#167;142).</para>
-    /// <para>**Voraussetzung im Host.** Die Anzeige laedt das Bild ueber <c>/File/{token}</c>, also ueber das Net-WebPart
-    /// mit <c>UseFileServices</c>. Der Upload selbst laeuft im Circuit ueber <see cref="IFileServiceHandler"/>.</para>
+    /// <para>**Voraussetzung im Host.** Die Anzeige laedt das Bild ueber <c>/File/{token}</c> bzw.
+    /// <c>/File?FileToken={token}</c> - also ueber das Net-WebPart mit <c>UseFileServices</c>, dessen
+    /// <c>UseFileTokenFromQuery</c> (als <see cref="FileLinkOptions"/>) die Form bestimmt. Der Upload selbst laeuft im Circuit ueber <see cref="IFileServiceHandler"/>.</para>
     /// </remarks>
     public class FileHandlerMarkdownResourcePicker : IMarkdownResourcePicker
     {
@@ -87,8 +90,11 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <summary>Der Bezug, der beim Hochladen als Upload-Hint mitgeht.</summary>
         public string? UploadHint { get; }
 
-        /// <summary>Ob der Host das Token in der Query erwartet (<c>/File?FileToken=</c>, NetPartOptions.UseFileTokenFromQuery).</summary>
-        public bool TokenAsQuery { get; init; }
+        /// <summary>
+        /// Ob das Token in der Query steht (<c>/File?FileToken=</c>). Ohne Angabe gilt <see cref="FileLinkOptions"/>,
+        /// die das Net-WebPart aus <c>NetPartOptions.UseFileTokenFromQuery</c> setzt - so passt der Link zur Route.
+        /// </summary>
+        public bool? TokenAsQuery { get; init; }
 
         /// <summary>Dateifilter der Auswahl beim Knopf in der Werkzeugleiste.</summary>
         public string Accept { get; init; } = "image/*";
@@ -248,6 +254,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         {
             if (!TryParseReference(reference, out var module, out var reason, out var identifier))
             {
+                logger.LogWarning("Markdown reference {Reference} is not of the form file:{{module}}/{{reason}}/{{identifier}}; it stays text.", reference);
                 return null;
             }
 
@@ -260,7 +267,8 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
                 FileDownload = false,
                 AssetKey = string.IsNullOrEmpty(assetKey) ? null : assetKey
             }.CompressToken();
-            return urlFormat.FormatUrl(TokenAsQuery
+            var asQuery = TokenAsQuery ?? services.GetService<IOptions<FileLinkOptions>>()?.Value.FileTokenAsQuery ?? false;
+            return urlFormat.FormatUrl(asQuery
                 ? $"[SlashPermissionScope]/File?FileToken={token}"
                 : $"[SlashPermissionScope]/File/{token}");
         }

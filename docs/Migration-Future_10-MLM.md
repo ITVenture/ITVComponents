@@ -11395,8 +11395,8 @@ Jetzt gilt:
   ```
   - Im Text steht `file:{Modul}/{Zweck}/{Identifier}`, **ohne Token**. Ein Token ist mit dem Server-Schlüssel
     verschlüsselt und überstünde weder Schlüsselwechsel noch Export oder Umzug. Beim Anzeigen entsteht ein frisches
-    Token für `/File/{token}`, unter einer Freigabe mit deren `AssetKey` (`SharedAssetCallContext`).
-    `TokenAsQuery = true` für Hosts mit `UseFileTokenFromQuery`.
+    Token für `/File/{token}` bzw. `/File?FileToken={token}`, unter einer Freigabe mit deren `AssetKey`
+    (`SharedAssetCallContext`). Die Form folgt `UseFileTokenFromQuery` des Hosts (§144).
   - Hochladen (eingefügt, hineingezogen oder über den Knopf mit Dateiauswahl `MarkdownFilePickDialog`) läuft im
     Circuit über `IFileServiceHandler.ProcessFileUpload`, also mit `UploadOptions` und Rechteprüfung. Der Bezug geht
     als Upload-Hint mit.
@@ -11443,3 +11443,23 @@ Jetzt gilt:
 **Tests:** `MarkdownRendererTest` (rohes HTML, gefährliche Adressen, Attribute, Bilder, Einbettungen, Auflöser,
 Verweisformat, Hilfe-Schemata), `MarkdownEditorStateTest` (Vorrang des Parameters, Neuaufbau bei Wechsel, Auflösung
 über den Server).
+
+## 144. Datei-Links folgen `UseFileTokenFromQuery` auch außerhalb des Net-Projekts — **kein Schema-Change; Fehlerbehebung zu §143**
+
+**Befund (Test MiniStore, Bild in einer Notiz):** Der `FileHandlerMarkdownResourcePicker` baute `/File/{token}`,
+obwohl der Host mit `UseFileTokenFromQuery` nur `/File?FileToken={token}` anlegt — das Bild lud nicht. Die Einstellung
+stand bisher nur in `NetFileLinkOptions` (Net-Projekt), das die Blazor-Basis nicht kennt; der Picker hatte deshalb einen
+eigenen Schalter `TokenAsQuery`, der standardmässig aus war.
+
+**Änderung:**
+- Neu `ITVComponents.WebCoreToolkit.ServiceShared.Options.FileLinkOptions` (`FileTokenAsQuery`). Das Net-WebPart setzt
+  sie mit `UseFileServices` aus `NetPartOptions.UseFileTokenFromQuery`, zusätzlich zu `NetFileLinkOptions` (bleibt
+  unverändert).
+- `FileHandlerMarkdownResourcePicker.TokenAsQuery` ist jetzt `bool?`: ohne Angabe gilt `FileLinkOptions`, ohne
+  Net-WebPart der Pfad. Eine ausdrückliche Angabe hat Vorrang.
+- Ein `file:`-Verweis, der sich nicht zerlegen lässt, wird mit einer Warnung protokolliert (bleibt Text).
+
+**Host:** nichts zu tun, sofern die Datei-Schnittstelle über das Net-WebPart kommt. Wer sie selbst mit
+`UseFileServices(..., fromQuery: true)` anlegt, setzt `FileLinkOptions.FileTokenAsQuery = true` selbst.
+
+**Tests:** `MarkdownRendererTest.FileLinksUseTheRouteFormOfTheHost` (Query, Pfad, ohne Net-WebPart, Vorrang am Picker).

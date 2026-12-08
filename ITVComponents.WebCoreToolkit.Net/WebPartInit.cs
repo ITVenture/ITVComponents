@@ -41,6 +41,7 @@ namespace ITVComponents.WebCoreToolkit.Net
             if (options.UseFileServices)
             {
                 services.Configure<NetFileLinkOptions>(n => n.FileTokenAsQuery = options.UseFileTokenFromQuery);
+                services.Configure<ITVComponents.WebCoreToolkit.ServiceShared.Options.FileLinkOptions>(n => n.FileTokenAsQuery = options.UseFileTokenFromQuery);
             }
         }
 
