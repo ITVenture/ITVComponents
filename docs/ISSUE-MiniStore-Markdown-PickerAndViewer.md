@@ -1,6 +1,6 @@
 # ISSUE: Markdown ausserhalb der Hilfe – Bild-Ablage je Feld und eine allgemeine Anzeige
 
-**Status:** behoben (Leitfaden §142/§143, Version folgt) · **Datum:** 2026-12-08 · **Version:** 5.0.0-PRE292 ·
+**Status:** behoben (Leitfaden §142/§143, 5.0.0-PRE293) · **Datum:** 2026-12-08 · **Version:** 5.0.0-PRE292 ·
 **Quelle:** MiniStore, Notizen an Kunde, Lieferant und Aktion, Beschreibung von Dienstleistungen für die Online-Buchung
 
 ## Worum es geht
