@@ -70,6 +70,7 @@ namespace ITVComponents.WebCoreToolkit.Billing.Payrexx.Impl
             // Die Summe entsteht HIER. Payrexx bekommt einen Betrag, keine Positionen - was der Endkunde
             // auf der Rechnung unterscheiden soll, muss darum in den Verwendungszweck.
             var addOns = await ResolveAddOnsAsync(db, planId, addOnIds, cur, cancellationToken);
+            await AddOnRequirementRules.EnsureRequirementsMetAsync(db, planId, addOnIds, cancellationToken);
             var total = planAmount + addOns.Sum(a => a.Amount);
             var purpose = addOns.Count == 0
                 ? plan.Name

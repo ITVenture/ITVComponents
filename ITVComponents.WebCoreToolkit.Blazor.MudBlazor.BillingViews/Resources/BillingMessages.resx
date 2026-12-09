@@ -99,4 +99,10 @@
   <data name="Checkout_Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="Checkout_ShowPlans" xml:space="preserve"><value>Show plans</value></data>
   <data name="PreviousSubscriptionCanceled" xml:space="preserve"><value>Your previous subscription was canceled. You can pick a new plan any time.</value></data>
+  <data name="AddOnRequires" xml:space="preserve"><value>Requires: {0}</value></data>
+  <data name="AddOnOverlapsPlan" xml:space="preserve"><value>Already included in this plan: {0}</value></data>
+  <data name="AddOnAutoSelected" xml:space="preserve"><value>{0} was added because {1} requires {2}.</value></data>
+  <data name="AddOnDeselectedDependent" xml:space="preserve"><value>{0} was removed because it requires {1}.</value></data>
+  <data name="AddOnRequirementUnmet" xml:space="preserve"><value>{0} requires {1}: choose an add-on that provides it.</value></data>
+  <data name="AddOnNeverBookable" xml:space="preserve"><value>Can't be booked with this plan: requires {0}, which neither the plan nor another linked add-on provides.</value></data>
 </root>

@@ -26,6 +26,9 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
         public string Description { get; set; }
         public bool IsActive { get; set; }
         public string[] Features { get; set; }
+
+        /// <summary>Feature keys this add-on presupposes (see <c>AddOnRequirement</c>). Missing = none.</summary>
+        public string[] Requires { get; set; }
     }
 
     public class BillingPlanMarkup

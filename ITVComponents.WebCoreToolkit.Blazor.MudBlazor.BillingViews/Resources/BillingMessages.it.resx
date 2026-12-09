@@ -53,4 +53,10 @@
   <data name="Checkout_Refresh" xml:space="preserve"><value>Aggiorna</value></data>
   <data name="Checkout_ShowPlans" xml:space="preserve"><value>Mostra i piani</value></data>
   <data name="PreviousSubscriptionCanceled" xml:space="preserve"><value>Il suo abbonamento precedente è stato disdetto. Può scegliere un nuovo piano in qualsiasi momento.</value></data>
+  <data name="AddOnRequires" xml:space="preserve"><value>Richiede: {0}</value></data>
+  <data name="AddOnOverlapsPlan" xml:space="preserve"><value>Già incluso in questo piano: {0}</value></data>
+  <data name="AddOnAutoSelected" xml:space="preserve"><value>{0} è stato aggiunto perché {1} richiede {2}.</value></data>
+  <data name="AddOnDeselectedDependent" xml:space="preserve"><value>{0} è stato rimosso perché richiede {1}.</value></data>
+  <data name="AddOnRequirementUnmet" xml:space="preserve"><value>{0} richiede {1}: scegli un componente aggiuntivo che lo fornisca.</value></data>
+  <data name="AddOnNeverBookable" xml:space="preserve"><value>Non prenotabile con questo piano: richiede {0}, che né il piano né un altro componente aggiuntivo collegato fornisce.</value></data>
 </root>

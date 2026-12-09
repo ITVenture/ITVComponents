@@ -32,7 +32,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
                 .Include(p => p.PlanAddOns).ThenInclude(pa => pa.Prices)
                 .Include(p => p.PlanAddOns).ThenInclude(pa => pa.AddOn)
                 .AsNoTracking().ToList();
-            var addOns = ctx.AddOns.Include(a => a.Features).AsNoTracking().ToList();
+            var addOns = ctx.AddOns.Include(a => a.Features).Include(a => a.Requirements).AsNoTracking().ToList();
 
             return new BillingConfigMarkup
             {
@@ -42,7 +42,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
                     Name = a.Name,
                     Description = a.Description,
                     IsActive = a.IsActive,
-                    Features = a.Features.Select(f => f.FeatureKey).OrderBy(k => k).ToArray()
+                    Features = a.Features.Select(f => f.FeatureKey).OrderBy(k => k).ToArray(),
+                    Requires = a.Requirements.Select(r => r.RequiredFeatureKey).OrderBy(k => k).ToArray()
                 }).ToArray(),
                 Plans = plans.OrderBy(p => p.Name).Select(p => new BillingPlanMarkup
                 {
@@ -84,7 +85,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
             {
                 if (curA != null && upA == null)
                 {
-                    // Features cascade (AddOn -> AddOnFeature) on delete; links (Restrict) are removed via the plans.
+                    // Features and requirements cascade (AddOn -> AddOnFeature/AddOnRequirement) on delete; links (Restrict) are removed via the plans.
                     result.Add(new Change { ChangeType = ChangeType.Delete, EntityName = "AddOns", Apply = true, DeletePriority = 2, Key = Key(("Name", curA.Name)) });
                 }
                 else if (curA == null && upA != null)
@@ -95,6 +96,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
                     c.Details.Add(ch.MakeDetail("IsActive", upA.IsActive.ToString(), "Entity.IsActive=(NewValueRaw==\"True\")"));
                     result.Add(c);
                     CompareAddOnFeatures(upA.Name, Array.Empty<string>(), upA.Features ?? Array.Empty<string>(), ch, result);
+                    CompareAddOnRequirements(upA.Name, Array.Empty<string>(), upA.Requires ?? Array.Empty<string>(), ch, result);
                 }
                 else if (curA != null)
                 {
@@ -115,11 +117,19 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
                     }
 
                     CompareAddOnFeatures(curA.Name, curA.Features ?? Array.Empty<string>(), upA.Features ?? Array.Empty<string>(), ch, result);
+                    CompareAddOnRequirements(curA.Name, curA.Requires ?? Array.Empty<string>(), upA.Requires ?? Array.Empty<string>(), ch, result);
                 }
             }
         }
 
         private static void CompareAddOnFeatures(string addOnName, string[] cur, string[] up, IConfigChangeContext ch, List<Change> result)
+            => CompareAddOnKeys("AddOnFeatures", "FeatureKey", addOnName, cur, up, ch, result);
+
+        // A missing "Requires" field (older exports) means "no requirements" and is compared as such.
+        private static void CompareAddOnRequirements(string addOnName, string[] cur, string[] up, IConfigChangeContext ch, List<Change> result)
+            => CompareAddOnKeys("AddOnRequirements", "RequiredFeatureKey", addOnName, cur, up, ch, result);
+
+        private static void CompareAddOnKeys(string entityName, string keyField, string addOnName, string[] cur, string[] up, IConfigChangeContext ch, List<Change> result)
         {
             foreach (var (value, inCur, inUp) in JoinKeys(cur, up))
             {
@@ -127,15 +137,15 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Configuration
                 {
                     result.Add(new Change
                     {
-                        ChangeType = ChangeType.Delete, EntityName = "AddOnFeatures", Apply = true, DeletePriority = 0,
-                        Key = Key(("FeatureKey", value), ("AddOn", addOnName)),
+                        ChangeType = ChangeType.Delete, EntityName = entityName, Apply = true, DeletePriority = 0,
+                        Key = Key((keyField, value), ("AddOn", addOnName)),
                         KeyExpression = new Dictionary<string, string> { { "AddOn", ch.MakeLinqQuery("AddOns", "Name") } }
                     });
                 }
                 else if (!inCur && inUp)
                 {
-                    var c = new Change { ChangeType = ChangeType.Insert, EntityName = "AddOnFeatures", Apply = true };
-                    c.Details.Add(ch.MakeDetail("FeatureKey", value));
+                    var c = new Change { ChangeType = ChangeType.Insert, EntityName = entityName, Apply = true };
+                    c.Details.Add(ch.MakeDetail(keyField, value));
                     c.Details.Add(ch.MakeDetail("AddOn", addOnName, ch.MakeLinqAssign("AddOn", "AddOns", "Name")));
                     result.Add(c);
                 }

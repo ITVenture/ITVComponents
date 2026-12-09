@@ -55,6 +55,12 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.ViewModels
         public string? Description { get; set; }
         public bool IsActive { get; set; } = true;
         public List<string> FeatureKeys { get; set; } = new();
+
+        /// <summary>
+        /// Features this add-on presupposes: met by the plan or by ANOTHER add-on of the same booking, never by
+        /// itself. Checked at checkout (see <c>AddOnRequirementRules</c>).
+        /// </summary>
+        public List<string> RequiredFeatureKeys { get; set; } = new();
     }
 
     /// <summary>
@@ -67,6 +73,12 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.ViewModels
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public List<PriceViewModel> Prices { get; set; } = new();
+
+        /// <summary>Features the add-on grants (same as <see cref="AddOnViewModel.FeatureKeys"/>).</summary>
+        public List<string> FeatureKeys { get; set; } = new();
+
+        /// <summary>Features the add-on presupposes (same as <see cref="AddOnViewModel.RequiredFeatureKeys"/>).</summary>
+        public List<string> RequiredFeatureKeys { get; set; } = new();
 
         /// <summary>True while this add-on is linked to the plan being edited (admin picker state).</summary>
         public bool Selected { get; set; }
@@ -117,6 +129,12 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.ViewModels
         public System.DateTime? CurrentPeriodEnd { get; set; }
         public bool CancelAtPeriodEnd { get; set; }
         public List<SubscriptionItemViewModel> Items { get; set; } = new();
+
+        /// <summary>
+        /// Add-on requirements the booked items leave unmet ("Calendar requires Customers"): possible after changes
+        /// in the provider's portal, which the checkout rule can't block. Informational; features stay as booked.
+        /// </summary>
+        public List<string> UnmetRequirements { get; set; } = new();
 
         /// <summary>Comma-joined item names (plans then add-ons) for compact display.</summary>
         public string ItemsSummary => string.Join(", ", Items.Select(i => i.Name));

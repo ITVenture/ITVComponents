@@ -257,7 +257,9 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
                 .Include(p => p.Features)
                 .Include(p => p.Prices)
                 .Include(p => p.PlanAddOns).ThenInclude(pa => pa.Prices)
-                .Include(p => p.PlanAddOns).ThenInclude(pa => pa.AddOn)
+                .Include(p => p.PlanAddOns).ThenInclude(pa => pa.AddOn).ThenInclude(a => a!.Features)
+                .Include(p => p.PlanAddOns).ThenInclude(pa => pa.AddOn).ThenInclude(a => a!.Requirements)
+                .AsSplitQuery()
                 .OrderBy(p => p.Name).ToListAsync(cancellationToken);
             return plans.Select(p => new PlanViewModel
             {
@@ -275,6 +277,8 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
                     Name = pa.AddOn!.Name,
                     Description = pa.AddOn.Description,
                     Selected = true,
+                    FeatureKeys = pa.AddOn.Features.Select(f => f.FeatureKey).ToList(),
+                    RequiredFeatureKeys = pa.AddOn.Requirements.Select(r => r.RequiredFeatureKey).ToList(),
                     Prices = pa.Prices.Select(pr => new PriceViewModel { Currency = pr.Currency, Amount = pr.Amount, ProviderPriceId = pr.ProviderPriceId }).ToList()
                 }).OrderBy(a => a.Name).ToList()
             }).ToList();
@@ -296,14 +300,15 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
 
         private static async Task<IReadOnlyList<AddOnViewModel>> QueryAddOns(IQueryable<AddOn> source, CancellationToken cancellationToken)
         {
-            var addOns = await source.AsNoTracking().Include(a => a.Features).OrderBy(a => a.Name).ToListAsync(cancellationToken);
+            var addOns = await source.AsNoTracking().Include(a => a.Features).Include(a => a.Requirements).OrderBy(a => a.Name).ToListAsync(cancellationToken);
             return addOns.Select(a => new AddOnViewModel
             {
                 AddOnId = a.AddOnId,
                 Name = a.Name,
                 Description = a.Description,
                 IsActive = a.IsActive,
-                FeatureKeys = a.Features.Select(f => f.FeatureKey).ToList()
+                FeatureKeys = a.Features.Select(f => f.FeatureKey).ToList(),
+                RequiredFeatureKeys = a.Requirements.Select(r => r.RequiredFeatureKey).ToList()
             }).ToList();
         }
 
@@ -464,7 +469,7 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
             AddOn addOn;
             if (model.AddOnId != 0)
             {
-                addOn = await db.AddOns.Include(a => a.Features).FirstOrDefaultAsync(a => a.AddOnId == model.AddOnId, cancellationToken)
+                addOn = await db.AddOns.Include(a => a.Features).Include(a => a.Requirements).FirstOrDefaultAsync(a => a.AddOnId == model.AddOnId, cancellationToken)
                         ?? throw new InvalidOperationException($"Add-on {model.AddOnId} not found.");
             }
             else
@@ -480,6 +485,16 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
             // Reconcile feature keys. Pricing and plan bookability live on the plan link (see SavePlanAsync),
             // so an add-on is just its identity + features here.
             var desired = new HashSet<string>(model.FeatureKeys.Where(k => !string.IsNullOrWhiteSpace(k)), StringComparer.OrdinalIgnoreCase);
+
+            // An add-on can't presuppose what it grants itself: such a requirement would always count as unmet
+            // (the rule never lets an add-on satisfy its own requirement) and make the add-on unbookable.
+            var required = new HashSet<string>(model.RequiredFeatureKeys.Where(k => !string.IsNullOrWhiteSpace(k)), StringComparer.OrdinalIgnoreCase);
+            var selfRequired = required.Where(desired.Contains).OrderBy(k => k).ToList();
+            if (selfRequired.Count != 0)
+            {
+                throw new InvalidOperationException($"Add-on '{model.Name}' can't require feature(s) it grants itself: {string.Join(", ", selfRequired)}.");
+            }
+
             foreach (var stale in addOn.Features.Where(f => !desired.Contains(f.FeatureKey)).ToList())
             {
                 addOn.Features.Remove(stale);
@@ -489,6 +504,17 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
             foreach (var key in desired.Where(k => !existing.Contains(k)))
             {
                 addOn.Features.Add(new AddOnFeature { FeatureKey = key });
+            }
+
+            foreach (var stale in addOn.Requirements.Where(r => !required.Contains(r.RequiredFeatureKey)).ToList())
+            {
+                addOn.Requirements.Remove(stale);
+            }
+
+            var existingRequired = new HashSet<string>(addOn.Requirements.Select(r => r.RequiredFeatureKey), StringComparer.OrdinalIgnoreCase);
+            foreach (var key in required.Where(k => !existingRequired.Contains(k)))
+            {
+                addOn.Requirements.Add(new AddOnRequirement { RequiredFeatureKey = key });
             }
 
             await db.SaveChangesAsync(cancellationToken);
@@ -521,6 +547,13 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
             var planNames = await db.Plans.Where(p => planIds.Contains(p.PlanId)).ToDictionaryAsync(p => p.PlanId, p => p.Name, cancellationToken);
             var addOnNames = await db.AddOns.Where(a => addOnIds.Contains(a.AddOnId)).ToDictionaryAsync(a => a.AddOnId, a => a.Name, cancellationToken);
 
+            // Add-on requirements left unmet by changes made in the provider's portal (the checkout refuses them,
+            // the portal can't). Loaded once for all subscriptions, evaluated per subscription below.
+            var planFeatures = (await db.PlanFeatures.AsNoTracking().Where(f => planIds.Contains(f.PlanId))
+                    .Select(f => new { f.PlanId, f.FeatureKey }).ToListAsync(cancellationToken))
+                .ToLookup(f => f.PlanId, f => f.FeatureKey);
+            var addOnSets = (await AddOnRequirementRules.LoadFeatureSetsAsync(db, addOnIds, cancellationToken)).ToDictionary(a => a.AddOnId);
+
             var result = new List<SubscriptionAdminViewModel>(subs.Count);
             foreach (var sub in subs)
             {
@@ -545,6 +578,13 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Handlers.Impl
                         vm.Items.Add(new SubscriptionItemViewModel { Name = addOnName, IsAddOn = true });
                     }
                 }
+
+                var subPlanFeatures = sub.Items.Where(i => i.PlanId != null).SelectMany(i => planFeatures[i.PlanId!.Value]);
+                var subAddOns = sub.Items.Where(i => i.AddOnId != null && addOnSets.ContainsKey(i.AddOnId.Value))
+                    .Select(i => addOnSets[i.AddOnId!.Value]).DistinctBy(a => a.AddOnId).ToList();
+                vm.UnmetRequirements = AddOnRequirementRules.FindUnmet(subPlanFeatures, subAddOns)
+                    .Select(u => $"{u.AddOnName} requires {u.RequiredFeatureKey}")
+                    .ToList();
 
                 result.Add(vm);
             }

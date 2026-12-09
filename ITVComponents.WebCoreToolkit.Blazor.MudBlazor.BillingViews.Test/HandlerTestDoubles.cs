@@ -157,6 +157,7 @@ namespace ITVComponents.WebCoreToolkit.BillingViews.Blazor.Test
         public DbSet<PlanAddOn> PlanAddOns { get; set; } = null!;
         public DbSet<PlanAddOnPrice> PlanAddOnPrices { get; set; } = null!;
         public DbSet<AddOnFeature> AddOnFeatures { get; set; } = null!;
+        public DbSet<AddOnRequirement> AddOnRequirements { get; set; } = null!;
         public DbSet<TenantSubscription> TenantSubscriptions { get; set; } = null!;
         public DbSet<TenantSubscriptionItem> TenantSubscriptionItems { get; set; } = null!;
 

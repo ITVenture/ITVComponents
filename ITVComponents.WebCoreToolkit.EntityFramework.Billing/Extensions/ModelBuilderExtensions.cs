@@ -7,7 +7,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Extensions
     {
         /// <summary>
         /// Maps the billing entities (<see cref="Plan"/>, <see cref="PlanFeature"/>, <see cref="AddOn"/>,
-        /// <see cref="AddOnFeature"/>, <see cref="PlanAddOn"/>, <see cref="PlanAddOnPrice"/>,
+        /// <see cref="AddOnFeature"/>, <see cref="AddOnRequirement"/>, <see cref="PlanAddOn"/>, <see cref="PlanAddOnPrice"/>,
         /// <see cref="TenantSubscription"/>, <see cref="TenantSubscriptionItem"/>).
         /// Call from the consuming context's <c>OnModelCreating</c>. Keys/indexes/FKs come from data
         /// annotations; this configures decimal precision and safe delete behaviour. No tenant global filter is
@@ -43,6 +43,10 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Extensions
             modelBuilder.Entity<AddOnFeature>()
                 .HasOne(f => f.AddOn).WithMany(a => a.Features)
                 .HasForeignKey(f => f.AddOnId).OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<AddOnRequirement>()
+                .HasOne(r => r.AddOn).WithMany(a => a.Requirements)
+                .HasForeignKey(r => r.AddOnId).OnDelete(DeleteBehavior.Cascade);
 
             modelBuilder.Entity<TenantSubscriptionItem>()
                 .HasOne(i => i.Subscription).WithMany(s => s.Items)

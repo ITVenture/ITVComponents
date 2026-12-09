@@ -24,6 +24,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing
 
         DbSet<AddOnFeature> AddOnFeatures { get; set; }
 
+        DbSet<AddOnRequirement> AddOnRequirements { get; set; }
+
         DbSet<TenantSubscription> TenantSubscriptions { get; set; }
 
         DbSet<TenantSubscriptionItem> TenantSubscriptionItems { get; set; }

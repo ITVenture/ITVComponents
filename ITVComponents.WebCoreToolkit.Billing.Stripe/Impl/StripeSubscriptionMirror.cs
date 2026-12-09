@@ -228,7 +228,13 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Impl
             await db.SaveChangesAsync(ct);
 
             // Entitled while the subscription is live; PastDue keeps features until period end (grace).
-            var entitled = local.Status is SubscriptionStatus.Active or SubscriptionStatus.Trialing or SubscriptionStatus.PastDue
+            var isEntitled = local.Status is SubscriptionStatus.Active or SubscriptionStatus.Trialing or SubscriptionStatus.PastDue;
+            if (isEntitled)
+            {
+                await ReportUnmetRequirementsAsync(db, tenantId.Value, sub.Id, local, ct);
+            }
+
+            var entitled = isEntitled
                 ? (IReadOnlyCollection<string>)featureKeys.ToList()
                 : Array.Empty<string>();
             await provisioner.SyncAsync(tenantId.Value, entitled, local.CurrentPeriodStart, local.CurrentPeriodEnd, ct);
@@ -295,6 +301,29 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Impl
         /// longer knows does not; any other failure propagates, so the webhook is answered with an error and retried
         /// instead of deciding blind.
         /// </summary>
+        /// <summary>
+        /// Changes made in the Stripe portal (dropping the add-on another one depends on) can't be blocked like a
+        /// checkout. They are reported here, after mirroring; the features stay provisioned as booked — switching
+        /// them off would punish the tenant for a catalog rule they never saw.
+        /// </summary>
+        private static async Task ReportUnmetRequirementsAsync(TContext db, int tenantId, string subscriptionId, TenantSubscription local, CancellationToken ct)
+        {
+            try
+            {
+                var planIds = local.Items.Where(i => i.PlanId != null).Select(i => i.PlanId!.Value).Distinct().ToList();
+                var addOnIds = local.Items.Where(i => i.AddOnId != null).Select(i => i.AddOnId!.Value).Distinct().ToList();
+                foreach (var u in await AddOnRequirementRules.FindUnmetAsync(db, planIds, addOnIds, ct))
+                {
+                    LogEnvironment.LogEvent($"Subscription {subscriptionId} of tenant {tenantId}: add-on {u.AddOnId} ('{u.AddOnName}') requires feature '{u.RequiredFeatureKey}', which neither the plan nor another booked add-on grants. Features stay provisioned as booked.", LogSeverity.Warning, "StripeBilling");
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Only a report: it must never keep the mirror from provisioning the features.
+                LogEnvironment.LogEvent($"Could not check the add-on requirements of subscription {subscriptionId} (tenant {tenantId}): {ex.OutlineException()}", LogSeverity.Error, "StripeBilling");
+            }
+        }
+
         private async Task<bool> IsLiveAtStripeAsync(string subscriptionId, CancellationToken ct)
         {
             try

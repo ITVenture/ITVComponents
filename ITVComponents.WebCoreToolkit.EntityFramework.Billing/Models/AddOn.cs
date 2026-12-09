@@ -33,5 +33,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Models
         public virtual ICollection<PlanAddOn> PlanAddOns { get; set; } = new List<PlanAddOn>();
 
         public virtual ICollection<AddOnFeature> Features { get; set; } = new List<AddOnFeature>();
+
+        /// <summary>
+        /// Features this add-on presupposes (granted by the plan or another booked add-on). See
+        /// <see cref="AddOnRequirement"/>.
+        /// </summary>
+        public virtual ICollection<AddOnRequirement> Requirements { get; set; } = new List<AddOnRequirement>();
     }
 }

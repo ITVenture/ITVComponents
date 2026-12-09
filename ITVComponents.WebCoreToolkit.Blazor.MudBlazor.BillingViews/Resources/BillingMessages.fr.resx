@@ -53,4 +53,10 @@
   <data name="Checkout_Refresh" xml:space="preserve"><value>Actualiser</value></data>
   <data name="Checkout_ShowPlans" xml:space="preserve"><value>Afficher les plans</value></data>
   <data name="PreviousSubscriptionCanceled" xml:space="preserve"><value>Votre abonnement précédent a été résilié. Vous pouvez choisir un nouveau plan à tout moment.</value></data>
+  <data name="AddOnRequires" xml:space="preserve"><value>Nécessite : {0}</value></data>
+  <data name="AddOnOverlapsPlan" xml:space="preserve"><value>Déjà inclus dans cette formule : {0}</value></data>
+  <data name="AddOnAutoSelected" xml:space="preserve"><value>{0} a été ajouté, car {1} nécessite {2}.</value></data>
+  <data name="AddOnDeselectedDependent" xml:space="preserve"><value>{0} a été retiré, car il nécessite {1}.</value></data>
+  <data name="AddOnRequirementUnmet" xml:space="preserve"><value>{0} nécessite {1} : choisissez une option qui le fournit.</value></data>
+  <data name="AddOnNeverBookable" xml:space="preserve"><value>Impossible à réserver avec cette formule : nécessite {0}, que ni la formule ni une autre option liée ne fournit.</value></data>
 </root>

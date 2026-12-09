@@ -53,4 +53,10 @@
   <data name="Checkout_ShowPlans" xml:space="preserve"><value>Pläne anzeigen</value></data>
   <data name="PreviousSubscriptionCanceled" xml:space="preserve"><value>Ihr bisheriges Abonnement wurde gekündigt. Sie können jederzeit einen neuen Plan wählen.</value></data>
   <data name="PushFailed" xml:space="preserve"><value>Übertragung fehlgeschlagen: {0}</value></data>
+  <data name="AddOnRequires" xml:space="preserve"><value>Benötigt: {0}</value></data>
+  <data name="AddOnOverlapsPlan" xml:space="preserve"><value>Bereits im Plan enthalten: {0}</value></data>
+  <data name="AddOnAutoSelected" xml:space="preserve"><value>{0} wurde hinzugefügt, weil {1} {2} benötigt.</value></data>
+  <data name="AddOnDeselectedDependent" xml:space="preserve"><value>{0} wurde entfernt, weil es {1} benötigt.</value></data>
+  <data name="AddOnRequirementUnmet" xml:space="preserve"><value>{0} benötigt {1}: Wählen Sie ein Add-on, das es enthält.</value></data>
+  <data name="AddOnNeverBookable" xml:space="preserve"><value>Mit diesem Plan nicht buchbar: benötigt {0}, das weder der Plan noch ein anderes verknüpftes Add-on enthält.</value></data>
 </root>

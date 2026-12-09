@@ -11552,3 +11552,74 @@ und der Editor fiel dabei aus dem Fluss, sodass der Dialog schrumpfte.
   weniger als die bisherige Höhe. Eine ungültige Angabe wird mit einer Warnung in der Konsole übergangen.
 
 Bei einer Änderung der Fenstergrösse wird die Höhe nachgezogen; beim Verlassen gilt wieder die ursprüngliche.
+
+## 150. Billing: Add-ons setzen Features voraus — **Schema-Change (neue Tabelle); BREAKING für eigene `IBillingContext`; Verhaltensänderung beim Checkout**
+
+**Zweck:** Ein Add-on, das ohne ein anderes Feature nichts nützt (Kalender ohne Kundenverwaltung), soll nicht allein
+gekauft werden können.
+
+### 150.1 Modell
+
+- **`AddOnRequirement`** (`AddOnRequirementId`, `AddOnId`, `RequiredFeatureKey` `nvarchar(256)`): eine Zeile je
+  vorausgesetztes Feature. Unique-Index `IX_UniqueAddOnRequirement` (`AddOnId`, `RequiredFeatureKey`), Cascade mit dem
+  Add-on. Navigation `AddOn.Requirements`. Abgebildet in `ConfigureBilling()`.
+- Vorausgesetzt wird ein **Feature**, kein Add-on. Erfüllt ist die Voraussetzung, wenn das Feature
+  - aus dem gewählten **Plan** kommt oder
+  - aus einem **anderen** Add-on derselben Buchung.
+
+  Ein Add-on erfüllt seine eigene Voraussetzung nie. Feature-Schlüssel werden ohne Gross-/Kleinschreibung verglichen.
+  Pakete bleiben möglich: ein Add-on mit mehreren Features.
+
+**Pflicht für den Host:**
+1. In jedem Kontext, der `IBillingContext` umsetzt, `DbSet<AddOnRequirement> AddOnRequirements` ergänzen (sonst
+   kompiliert er nicht).
+2. Migration erzeugen, z.B. `BillingAddOnRequirements`. Datenmigration ist nicht nötig: ohne Zeilen gilt
+   „keine Voraussetzungen“, das Verhalten bleibt wie bisher.
+
+### 150.2 Regel und Checkout
+
+- `AddOnRequirementRules` (`ITVComponents.WebCoreToolkit.EntityFramework.Billing.Models`):
+  - `FindUnmet(planFeatureKeys, addOns)` (rein, im Speicher);
+  - `FindUnmetAsync(db, planId | planIds, addOnIds)` und `LoadFeatureSetsAsync(db, addOnIds)`;
+  - `EnsureRequirementsMetAsync(db, planId, addOnIds)` wirft `AddOnRequirementException`
+    (`: InvalidOperationException`, mit `Unmet`).
+- Alle drei Checkout-Fabriken (Stripe, Wallee, Payrexx) rufen `EnsureRequirementsMetAsync` auf, bevor beim Anbieter
+  etwas entsteht (Wallee: vor dem Anlegen des Abonnenten).
+- **Grenze:** Der Checkout gilt nur für ein **neues** Abo. Änderungen laufen über das Portal des Anbieters und lassen
+  sich nicht sperren. Sie werden nachträglich gemeldet (150.4).
+
+### 150.3 Oberflächen
+
+- `/Billing/AddOns`: Mehrfachauswahl **Requires** aus dem Feature-Katalog, Spalte in der Liste. Ein Feature, das das
+  Add-on selbst gewährt, ist dort gesperrt und wird beim Speichern abgelehnt (auch im Handler). `AddOnViewModel`
+  hat dafür `RequiredFeatureKeys`.
+- `/Billing/Plans`: Ein verknüpftes Add-on, dessen Voraussetzung weder der Plan (so wie er gerade bearbeitet wird)
+  noch ein anderes verknüpftes Add-on erfüllt, bekommt eine Warnung. Es wäre angeboten, aber nie kaufbar.
+- Abo-Seite (`SubscriptionSettings`): `PlanAddOnViewModel` trägt jetzt `FeatureKeys` und `RequiredFeatureKeys`.
+  - Hinweis „Benötigt: X“ für Voraussetzungen, die der Plan nicht schon deckt.
+  - Hinweis „Bereits im Plan enthalten: X“, wenn das Add-on Features des Plans doppelt.
+  - Beim Anwählen: Gibt es genau **ein** anderes buchbares Add-on, das die Voraussetzung erfüllt, wird es mit einer
+    Snackbar mitgewählt, auch über mehrere Stufen. Bei mehreren Kandidaten wählt der Kunde. Bis dahin steht eine
+    Warnung da und **Bestellen** ist gesperrt.
+  - Beim Abwählen (und wenn ein Währungswechsel ein Add-on entfernt) werden die Add-ons mit abgewählt, die damit
+    ihre Voraussetzung verlieren, kaskadierend und mit Snackbar. Add-ons, die schon vorher offen waren, bleiben.
+  - Texte in `BillingMessages` (de/fr/it): `AddOnRequires`, `AddOnOverlapsPlan`, `AddOnAutoSelected`,
+    `AddOnDeselectedDependent`, `AddOnRequirementUnmet`, `AddOnNeverBookable`.
+
+### 150.4 Spiegel
+
+- Stripe (der einzige Anbieter mit Abo-Spiegel): Nach dem Spiegeln eines laufenden Abos wird geprüft. Jede offene
+  Voraussetzung wird als **Warnung** mit Abo, Mandant, Add-on und Feature geloggt. Die Features werden **nie**
+  abgeschaltet, sie bleiben wie gebucht. Scheitert die Prüfung selbst, wird das als Fehler geloggt und die
+  Feature-Zuteilung läuft trotzdem.
+- `/Billing/Subscriptions`: `SubscriptionAdminViewModel.UnmetRequirements`, in der Spalte Items als Hinweis „Unmet: …“.
+- Der Kunde sieht dazu keinen Hinweis.
+
+### 150.5 Config-Export
+
+- `BillingAddOnMarkup.Requires` (`string[]`). Ein fehlendes Feld (ältere Exporte) heisst „keine“ und wird auch so
+  verglichen. Ein Import ohne das Feld entfernt also vorhandene Voraussetzungen.
+- Changes auf `AddOnRequirements` (Schlüssel `RequiredFeatureKey` + `AddOn` über den Namen), wie `AddOnFeatures`.
+
+**Tests:** `AddOnRequirementTests` (Regel-Fälle, Prüfung gegen den Katalog, Payrexx-Checkout lehnt ohne
+Anbieter-Aufruf ab, Config-Rundlauf, älterer Export ohne `Requires`).

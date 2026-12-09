@@ -111,6 +111,10 @@ else
                     {
                         <MudPaper Class="pa-2 my-1" Outlined="true">
                             <MudCheckBox T="bool" @bind-Value="addOn.Selected" Label="@addOn.Name" />
+                            @if (addOn.Selected && NeverBookable(addOn) is { Count: > 0 } missing)
+                            {
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="ml-8 my-1">@L["AddOnNeverBookable", string.Join(", ", missing)]</MudAlert>
+                            }
                             @if (addOn.Selected)
                             {
                                 <MudText Typo="Typo.caption" Class="ml-8">@L["PricesPerCurrency"] (@editModel.BillingInterval)</MudText>
@@ -239,12 +243,31 @@ else
                     Name = a.Name,
                     Description = a.Description,
                     Selected = true,
+                    FeatureKeys = a.FeatureKeys,
+                    RequiredFeatureKeys = a.RequiredFeatureKeys,
                     Prices = existing.Prices.Select(p => new PriceViewModel { Currency = p.Currency, Amount = p.Amount, ProviderPriceId = p.ProviderPriceId }).ToList()
                 };
             }
 
-            return new PlanAddOnViewModel { AddOnId = a.AddOnId, Name = a.Name, Description = a.Description, Selected = false };
+            return new PlanAddOnViewModel
+            {
+                AddOnId = a.AddOnId, Name = a.Name, Description = a.Description, Selected = false,
+                FeatureKeys = a.FeatureKeys, RequiredFeatureKeys = a.RequiredFeatureKeys
+            };
         }).OrderBy(a => a.Name).ToList();
+    }
+
+    // Requirements of a linked add-on that nothing in this plan can ever satisfy: neither the plan's features (as
+    // currently edited) nor any OTHER add-on linked to it. Such an add-on is offered but every checkout refuses it.
+    private IReadOnlyList<string> NeverBookable(PlanAddOnViewModel addOn)
+    {
+        var linked = editAddOns.Where(a => a.Selected)
+            .Select(a => new AddOnFeatureSet(a.AddOnId, a.Name, a.FeatureKeys, a.RequiredFeatureKeys))
+            .ToList();
+        return AddOnRequirementRules.FindUnmet(selectedFeatures, linked)
+            .Where(u => u.AddOnId == addOn.AddOnId)
+            .Select(u => u.RequiredFeatureKey)
+            .ToList();
     }
 
     private void AddPrice() => editModel?.Prices.Add(new PriceViewModel { Currency = "EUR" });

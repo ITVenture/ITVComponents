@@ -39,7 +39,15 @@ else
             <MudTd DataLabel="Tenant id">@context.TenantId</MudTd>
             <MudTd DataLabel="Status">@context.Status</MudTd>
             <MudTd DataLabel="Currency">@(string.IsNullOrEmpty(context.Currency) ? "—" : context.Currency!.ToUpperInvariant())</MudTd>
-            <MudTd DataLabel="Items">@(string.IsNullOrEmpty(context.ItemsSummary) ? "—" : context.ItemsSummary)</MudTd>
+            <MudTd DataLabel="Items">
+                @(string.IsNullOrEmpty(context.ItemsSummary) ? "—" : context.ItemsSummary)
+                @if (context.UnmetRequirements.Count > 0)
+                {
+                    <MudTooltip Text="Booked via the provider's portal; the checkout would have refused this combination. Features stay as booked.">
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">Unmet: @string.Join("; ", context.UnmetRequirements)</MudText>
+                    </MudTooltip>
+                }
+            </MudTd>
             <MudTd DataLabel="Period end">@(context.CurrentPeriodEnd?.ToString("yyyy-MM-dd") ?? "—")</MudTd>
             <MudTd DataLabel="Cancels at period end">@(context.CancelAtPeriodEnd ? "yes" : "no")</MudTd>
         </RowTemplate>

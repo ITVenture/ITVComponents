@@ -86,6 +86,9 @@ namespace ITVComponents.WebCoreToolkit.Billing.Wallee.Impl
                 : currency)?.ToUpperInvariant()
                 ?? throw new WalleeSaleException($"Plan {planId} has no price and no currency was given.");
 
+            // Vor dem Anlegen des Abonnenten pruefen: ein abgelehntes Zusatzpaket soll beim Anbieter keine Spuren hinterlassen.
+            await global::ITVComponents.WebCoreToolkit.EntityFramework.Billing.Models.AddOnRequirementRules.EnsureRequirementsMetAsync(db, planId, addOnIds, cancellationToken);
+
             var configuration = WalleeRuntime.Configure(options);
 
             try

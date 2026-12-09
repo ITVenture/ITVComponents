@@ -9,7 +9,7 @@
 <PageTitle>Add-ons</PageTitle>
 
 <MudText Typo="Typo.h5" GutterBottom="true">Add-ons</MudText>
-<MudText Typo="Typo.body2" Class="mb-3">An add-on defines a name and the features it grants. Its price and which plans it can be booked with are configured per plan on the Plans page.</MudText>
+<MudText Typo="Typo.body2" Class="mb-3">An add-on defines a name, the features it grants and the features it requires. A required feature must come from the plan or from another add-on of the same booking. Its price and which plans it can be booked with are configured per plan on the Plans page.</MudText>
 
 <SecureView RequiredPermissions="Billing.AddOns.View,Billing.AddOns.Write,Sysadmin" RequiredFeatures="ITVAdminViews">
     <Permitted>
@@ -34,6 +34,7 @@ else
         <HeaderContent>
             <MudTh>Name</MudTh>
             <MudTh>Features</MudTh>
+            <MudTh>Requires</MudTh>
             <MudTh>Active</MudTh>
             <MudTh>Provider product</MudTh>
             <MudTh></MudTh>
@@ -41,6 +42,7 @@ else
         <RowTemplate>
             <MudTd DataLabel="Name">@context.Name</MudTd>
             <MudTd DataLabel="Features">@FeatureSummary(context)</MudTd>
+            <MudTd DataLabel="Requires">@RequirementSummary(context)</MudTd>
             <MudTd DataLabel="Active">@(context.IsActive ? "yes" : "no")</MudTd>
             <MudTd DataLabel="Provider product">@ProductSummary(context)</MudTd>
             <MudTd>
@@ -74,6 +76,17 @@ else
                         }
                     </MudSelect>
                 </MudItem>
+                <MudItem xs="12">
+                    <MudSelect T="string" Label="Requires" MultiSelection="true"
+                               HelperText="Features that must come from the plan or another booked add-on. A feature this add-on grants itself can't be required."
+                               SelectedValues="selectedRequirements" SelectedValuesChanged="OnRequirementsChanged"
+                               AnchorOrigin="Origin.BottomCenter">
+                        @foreach (var opt in requirementOptions)
+                        {
+                            <MudSelectItem T="string" Value="@opt.Name" Disabled="@IsGrantedHere(opt.Name)">@opt.Display</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
                 <MudItem xs="12"><MudCheckBox T="bool" @bind-Value="editModel.IsActive" Label="Active" /></MudItem>
             </MudGrid>
             <MudStack Row="true" Spacing="2" Class="mt-2">
@@ -101,6 +114,8 @@ else
     private IReadOnlyList<FeatureCatalogItemViewModel> catalog = System.Array.Empty<FeatureCatalogItemViewModel>();
     private IReadOnlyCollection<string> selectedFeatures = System.Array.Empty<string>();
     private List<FeatureOption> featureOptions = new();
+    private IReadOnlyCollection<string> selectedRequirements = System.Array.Empty<string>();
+    private List<FeatureOption> requirementOptions = new();
 
     private sealed record FeatureOption(string Name, string Display);
 
@@ -126,9 +141,19 @@ else
 
     private void OnFeaturesChanged(IEnumerable<string> values) => selectedFeatures = values.ToList();
 
+    private void OnRequirementsChanged(IEnumerable<string> values) => selectedRequirements = values.ToList();
+
+    private bool IsGrantedHere(string key) => selectedFeatures.Contains(key, System.StringComparer.OrdinalIgnoreCase);
+
     // Options = catalog features (disabled ones marked) plus any keys already on the add-on that no longer exist
     // in the catalog (marked "unknown"), so editing never silently drops an orphaned key.
     private void BuildFeatureOptions()
+    {
+        featureOptions = BuildOptions(editModel!.FeatureKeys);
+        requirementOptions = BuildOptions(editModel.RequiredFeatureKeys);
+    }
+
+    private List<FeatureOption> BuildOptions(IEnumerable<string> currentKeys)
     {
         var opts = new List<FeatureOption>();
         var seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
@@ -137,12 +162,12 @@ else
             opts.Add(new FeatureOption(f.Name, f.Enabled ? f.Name : $"{f.Name} (disabled)"));
             seen.Add(f.Name);
         }
-        foreach (var key in editModel!.FeatureKeys.Where(k => !seen.Contains(k)))
+        foreach (var key in currentKeys.Where(k => !seen.Contains(k)))
         {
             opts.Add(new FeatureOption(key, $"{key} (unknown)"));
             seen.Add(key);
         }
-        featureOptions = opts.OrderBy(o => o.Name).ToList();
+        return opts.OrderBy(o => o.Name).ToList();
     }
 
     private void Edit(AddOnViewModel model)
@@ -153,14 +178,19 @@ else
             Name = model.Name,
             Description = model.Description,
             IsActive = model.IsActive,
-            FeatureKeys = new List<string>(model.FeatureKeys)
+            FeatureKeys = new List<string>(model.FeatureKeys),
+            RequiredFeatureKeys = new List<string>(model.RequiredFeatureKeys)
         };
         selectedFeatures = new List<string>(editModel.FeatureKeys);
+        selectedRequirements = new List<string>(editModel.RequiredFeatureKeys);
         BuildFeatureOptions();
     }
 
     private string FeatureSummary(AddOnViewModel addOn)
         => addOn.FeatureKeys.Count == 0 ? "—" : string.Join(", ", addOn.FeatureKeys);
+
+    private string RequirementSummary(AddOnViewModel addOn)
+        => addOn.RequiredFeatureKeys.Count == 0 ? "—" : string.Join(", ", addOn.RequiredFeatureKeys);
 
     private string ProductSummary(AddOnViewModel addOn)
         => "—"; // provider product id is set on push; not surfaced in the identity list
@@ -176,6 +206,18 @@ else
             .Where(k => !string.IsNullOrWhiteSpace(k))
             .Distinct(System.StringComparer.OrdinalIgnoreCase)
             .ToList();
+        editModel.RequiredFeatureKeys = selectedRequirements
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct(System.StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Same check the handler makes; caught here so the message names the clash before a round trip.
+        var selfRequired = editModel.RequiredFeatureKeys.Where(IsGrantedHere).ToList();
+        if (selfRequired.Count != 0)
+        {
+            Snackbar.Add($"An add-on can't require a feature it grants itself: {string.Join(", ", selfRequired)}", Severity.Warning);
+            return;
+        }
 
         busy = true;
         try

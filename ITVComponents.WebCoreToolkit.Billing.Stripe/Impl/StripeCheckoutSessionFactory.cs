@@ -81,6 +81,10 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Impl
 
                     lineItems.Add(new SessionLineItemOptions { Price = addOnPrice.ProviderPriceId, Quantity = 1 });
                 }
+
+                // An add-on that presupposes a feature neither the plan nor another chosen add-on grants is refused here;
+                // later changes in the portal can't be blocked and are only reported by the mirror.
+                await AddOnRequirementRules.EnsureRequirementsMetAsync(db, planId, addOnIds, cancellationToken);
             }
 
             var existing = await db.TenantSubscriptions.FirstOrDefaultAsync(s => s.TenantId == tenantId, cancellationToken);

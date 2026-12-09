@@ -96,7 +96,8 @@ else
     <MudGrid>
         @foreach (var plan in plans)
         {
-            var bookableAddOns = plan.AddOns.Where(a => a.PriceFor(selectedCurrency) is not null).ToList();
+            var bookableAddOns = BookableAddOns(plan);
+            var unmet = UnmetFor(plan);
             <MudItem xs="12" sm="6" md="4">
                 <MudCard Outlined="true">
                     <MudCardContent>
@@ -127,14 +128,26 @@ else
                             {
                                 <MudCheckBox T="bool"
                                              Value="@IsAddOnSelected(plan.PlanId, addOn.AddOnId)"
-                                             ValueChanged="@(v => ToggleAddOn(plan.PlanId, addOn.AddOnId, v))"
+                                             ValueChanged="@(v => ToggleAddOn(plan, addOn.AddOnId, v))"
                                              Label="@($"{addOn.Name} — {FormatPrice(addOn.PriceFor(selectedCurrency), plan.BillingInterval)}")" />
+                                @if (RequiresBeyondPlan(plan, addOn) is { Count: > 0 } requires)
+                                {
+                                    <MudText Typo="Typo.caption" Class="ml-8 d-block">@L["AddOnRequires", string.Join(", ", requires)]</MudText>
+                                }
+                                @if (OverlapWithPlan(plan, addOn) is { Count: > 0 } overlap)
+                                {
+                                    <MudText Typo="Typo.caption" Class="ml-8 d-block mud-text-secondary">@L["AddOnOverlapsPlan", string.Join(", ", overlap)]</MudText>
+                                }
+                            }
+                            @foreach (var u in unmet)
+                            {
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="my-1">@L["AddOnRequirementUnmet", u.AddOnName, u.RequiredFeatureKey]</MudAlert>
                             }
                         }
                     </MudCardContent>
                     <MudCardActions>
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   Disabled="@(busy || plan.PriceFor(selectedCurrency) is null)"
+                                   Disabled="@(busy || plan.PriceFor(selectedCurrency) is null || unmet.Count > 0)"
                                    OnClick="@(() => Subscribe(plan.PlanId))">
                             @L["Subscribe"]
                         </MudButton>
@@ -236,7 +249,9 @@ else
         {
             if (selectedAddOnsByPlan.TryGetValue(plan.PlanId, out var set))
             {
+                var unmetBefore = UnmetAddOnIds(plan);
                 set.RemoveWhere(id => plan.AddOns.FirstOrDefault(a => a.AddOnId == id)?.PriceFor(selectedCurrency) is null);
+                DropNewlyUnmet(plan, set, unmetBefore);
             }
         }
     }
@@ -244,23 +259,101 @@ else
     private bool IsAddOnSelected(int planId, int addOnId)
         => selectedAddOnsByPlan.TryGetValue(planId, out var set) && set.Contains(addOnId);
 
-    private void ToggleAddOn(int planId, int addOnId, bool selected)
+    private void ToggleAddOn(PlanViewModel plan, int addOnId, bool selected)
     {
-        if (!selectedAddOnsByPlan.TryGetValue(planId, out var set))
+        if (!selectedAddOnsByPlan.TryGetValue(plan.PlanId, out var set))
         {
             set = new HashSet<int>();
-            selectedAddOnsByPlan[planId] = set;
+            selectedAddOnsByPlan[plan.PlanId] = set;
         }
 
         if (selected)
         {
             set.Add(addOnId);
+            SelectSoleProviders(plan, set);
         }
         else
         {
+            var unmetBefore = UnmetAddOnIds(plan);
             set.Remove(addOnId);
+            DropNewlyUnmet(plan, set, unmetBefore);
         }
     }
+
+    // ---- Add-on requirements (AddOnRequirementRules; the checkout enforces the same rule) ----
+
+    private List<PlanAddOnViewModel> BookableAddOns(PlanViewModel plan)
+        => plan.AddOns.Where(a => a.PriceFor(selectedCurrency) is not null).ToList();
+
+    private static AddOnFeatureSet ToFeatureSet(PlanAddOnViewModel a) => new(a.AddOnId, a.Name, a.FeatureKeys, a.RequiredFeatureKeys);
+
+    private IReadOnlyList<UnmetAddOnRequirement> UnmetFor(PlanViewModel plan)
+    {
+        if (!selectedAddOnsByPlan.TryGetValue(plan.PlanId, out var set) || set.Count == 0)
+        {
+            return System.Array.Empty<UnmetAddOnRequirement>();
+        }
+
+        return AddOnRequirementRules.FindUnmet(plan.FeatureKeys, plan.AddOns.Where(a => set.Contains(a.AddOnId)).Select(ToFeatureSet).ToList());
+    }
+
+    private HashSet<int> UnmetAddOnIds(PlanViewModel plan) => UnmetFor(plan).Select(u => u.AddOnId).ToHashSet();
+
+    /// <summary>
+    /// Fills unmet requirements that exactly ONE other bookable add-on can satisfy, and repeats for what that add-on
+    /// requires in turn. With several candidates the customer chooses; ordering stays blocked until then.
+    /// </summary>
+    private void SelectSoleProviders(PlanViewModel plan, HashSet<int> set)
+    {
+        var bookable = BookableAddOns(plan);
+        bool added;
+        do
+        {
+            added = false;
+            foreach (var u in UnmetFor(plan))
+            {
+                var providers = bookable.Where(a => a.AddOnId != u.AddOnId && !set.Contains(a.AddOnId)
+                                                    && a.FeatureKeys.Contains(u.RequiredFeatureKey, System.StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+                if (providers.Count == 1)
+                {
+                    set.Add(providers[0].AddOnId);
+                    Snackbar.Add(L["AddOnAutoSelected", providers[0].Name, u.AddOnName, u.RequiredFeatureKey], Severity.Info);
+                    added = true;
+                    break;
+                }
+            }
+        }
+        while (added);
+    }
+
+    /// <summary>
+    /// After a removal, drops the add-ons that lost what they required, cascading. Add-ons that were ALREADY unmet
+    /// before (the customer still has to pick a provider) stay selected.
+    /// </summary>
+    private void DropNewlyUnmet(PlanViewModel plan, HashSet<int> set, HashSet<int> unmetBefore)
+    {
+        while (true)
+        {
+            var newlyUnmet = UnmetFor(plan).Where(u => !unmetBefore.Contains(u.AddOnId)).ToList();
+            if (newlyUnmet.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var group in newlyUnmet.GroupBy(u => u.AddOnId))
+            {
+                set.Remove(group.Key);
+                Snackbar.Add(L["AddOnDeselectedDependent", group.First().AddOnName, string.Join(", ", group.Select(u => u.RequiredFeatureKey))], Severity.Info);
+            }
+        }
+    }
+
+    private static List<string> RequiresBeyondPlan(PlanViewModel plan, PlanAddOnViewModel addOn)
+        => addOn.RequiredFeatureKeys.Where(k => !plan.FeatureKeys.Contains(k, System.StringComparer.OrdinalIgnoreCase)).ToList();
+
+    private static List<string> OverlapWithPlan(PlanViewModel plan, PlanAddOnViewModel addOn)
+        => addOn.FeatureKeys.Where(k => plan.FeatureKeys.Contains(k, System.StringComparer.OrdinalIgnoreCase)).ToList();
 
     private async Task Subscribe(int planId)
     {
