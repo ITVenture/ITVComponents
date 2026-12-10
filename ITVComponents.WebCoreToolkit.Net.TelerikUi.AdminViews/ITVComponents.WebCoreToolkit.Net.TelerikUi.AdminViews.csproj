@@ -32,6 +32,8 @@
     <ProjectReference Include="..\ITVComponents.WebCoreToolkit.Net\ITVComponents.WebCoreToolkit.Net.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Only raises the version Telerik pulls in: below 10.0.16 it is affected by CVE-2026-133292 (GHSA-ffhp-5cmr-mj35). -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
     <PackageReference Include="Telerik.UI.for.AspNet.Core" Version="2026.2.520" />
   </ItemGroup>
   <ItemGroup>
