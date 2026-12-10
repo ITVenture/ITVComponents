@@ -9,7 +9,7 @@
     <PackageReference Include="MSTest.TestFramework" Version="4.5.1" />
     <!-- Der mitgelieferte Benutzer-Handler wird gegen ein echtes Modell geprueft (SQLite in-memory) -
          seine ganze Arbeit besteht aus Modell-Metadaten und Abfragen. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.13" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <!-- Override the vulnerable SQLitePCLRaw.lib.e_sqlite3 2.1.11 that Microsoft.Data.Sqlite still
          pins (GHSA-2m69-gcr7-jv3q: memory corruption in SQLite before 3.50.2). Mind the version
          scheme: this package now follows the SQLite version, so 3.53.3 IS SQLite 3.53.3 - it is not

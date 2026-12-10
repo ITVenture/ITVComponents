@@ -11,7 +11,7 @@
     <PackageReference Include="MSTest.TestFramework" Version="4.5.1" />
     <!-- Nur fuer die Buchung der Webhook-Meldungen: die laeuft ueber einen DbContext, und genau ihre
          Idempotenz ist das, was geprueft werden muss. Kein Anbieter und kein Netz noetig. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.13" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <!-- The provider-neutral billing library: the money arithmetic and the price model are pure, and proving

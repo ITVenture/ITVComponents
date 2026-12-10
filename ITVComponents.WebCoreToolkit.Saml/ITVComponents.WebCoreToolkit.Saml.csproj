@@ -22,6 +22,8 @@
   </Target-->
   <ItemGroup>
     <PackageReference Include="Microsoft.IdentityModel.Tokens.Saml" Version="8.23.0" />
+    <!-- IdentityModel.Tokens only asks for 10.0.2, affected by CVE-2026-128145 (GHSA-jhxf-6qff-p2jg), fixed in 10.0.16. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- Sustainsys.Saml2 only asks for Protocols >= 5.2.4 (deprecated); without this pin NuGet
          settles on that minimum while Tokens/Tokens.Saml above already sit on 8.x. -->
     <PackageReference Include="Microsoft.IdentityModel.Protocols" Version="8.23.0" />
