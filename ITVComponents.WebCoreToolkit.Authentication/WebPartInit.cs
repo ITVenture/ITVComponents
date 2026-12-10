@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using ITVComponents.Helpers;
 using ITVComponents.Settings.Native;
+using ITVComponents.SettingsExtensions;
 using ITVComponents.WebCoreToolkit.Authentication.ApiKey.Extensions;
 using ITVComponents.WebCoreToolkit.Authentication.OpenId.Extensions;
 using ITVComponents.WebCoreToolkit.Authentication.OpenId.JWT;
@@ -37,19 +38,47 @@ namespace ITVComponents.WebCoreToolkit.Authentication
             switch (optionType)
             {
                 case "OpenId":
-                    return config.GetSection<OpenIdConnectOptions>(path);
+                {
+                    var tmp = config.GetSection<OpenIdConnectOptions>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
                 case "Microsoft":
-                    return config.GetSection<MicrosoftConnectOptions>(path);
+                {
+                    var tmp = config.GetSection<MicrosoftConnectOptions>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
                 case "Google":
-                    return config.GetSection<GoogleConnectOptions>(path);
+                {
+                    var tmp = config.GetSection<GoogleConnectOptions>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
                 case "Facebook":
-                    return config.GetSection<FacebookConnectOptions>(path);
+                {
+                    var tmp = config.GetSection<FacebookConnectOptions>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
                 case "Bearer":
-                    return config.GetSection<BearerConnectOptions>(path);
+                {
+                    var tmp = config.GetSection<BearerConnectOptions>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
                 case "LogoConfig":
-                    return config.GetSection<OpenIdLogoConfig>(path);
+                {
+                    var tmp = config.GetSection<OpenIdLogoConfig>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
                 case "ApiKey":
-                    return config.GetSection<ApiKeyWebPartOptions>(path);
+                {
+                    var tmp = config.GetSection<ApiKeyWebPartOptions>(path);
+                    config.RefResolve(tmp);
+                    return tmp;
+                }
             }
 
             return null;
