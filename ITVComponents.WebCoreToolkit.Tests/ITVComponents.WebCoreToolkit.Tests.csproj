@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ITVComponents.WebCoreToolkit\ITVComponents.WebCoreToolkit.csproj" />
+    <ProjectReference Include="..\ITVComponents.WebCoreToolkit.Authentication\ITVComponents.WebCoreToolkit.Authentication.csproj" />
     <ProjectReference Include="..\ITVComponents.WebCoreToolkit.Blazor\ITVComponents.WebCoreToolkit.Blazor.csproj" />
     <!-- Der Anmeldeweg anonymer Freigaben und Ad-hoc-Tickets liegt in Extras; ohne diese Referenz
          liesse sich AnonymousAssetAuthenticationHandler nur beschreiben, nicht pruefen. -->

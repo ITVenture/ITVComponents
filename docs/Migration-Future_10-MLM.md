@@ -11623,3 +11623,14 @@ gekauft werden können.
 
 **Tests:** `AddOnRequirementTests` (Regel-Fälle, Prüfung gegen den Katalog, Payrexx-Checkout lehnt ohne
 Anbieter-Aufruf ab, Config-Rundlauf, älterer Export ohne `Requires`).
+
+## 151. Authentication-WebPart: Verweise in den Einstellungen — **kein Schema-Change; additiv**
+
+- Die Optionen `OpenId`, `Microsoft`, `Google`, `Facebook`, `Bearer`, `LogoConfig` und `ApiKey` lösen jetzt Verweise auf:
+  `:-->Pfad:Zum:Wert` (optional mit `??Vorgabe`) und `$-->Ausdruck`. Geheimnisse wie `ClientSecret` können damit an
+  einer Stelle stehen.
+- Bei `Bearer` gilt das auch für `TokenValidationParameters` (z.B. `IssuerSigningKey`) und `Claims`.
+- Nicht aufgelöst werden die Einträge von `Scope` (Liste aus Texten).
+- Der Host muss nichts tun. Nur Werte, die mit `:-->` oder `$-->` beginnen, ändern ihre Bedeutung.
+
+**Tests:** `AuthenticationWebPartRefResolveTests`.
