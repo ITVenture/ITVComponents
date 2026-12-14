@@ -1,3 +1,4 @@
+using System;
 using ITVComponents.WebCoreToolkit.Backplane;
 using ITVComponents.WebCoreToolkit.Caching;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +64,24 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
         public static IServiceCollection AddEntityChangeSignal(this IServiceCollection services)
         {
             services.TryAddSingleton(typeof(IEntityChangeSignal<>), typeof(EntityChangeSignal<>));
+            return services;
+        }
+
+        /// <summary>
+        /// Tells the change signal of <typeparamref name="TContext"/> how to obtain the context's EF model, for a
+        /// context that is not registered in DI (e.g. created by the plugin factory). Usually not needed: the write
+        /// tracker hands the model over at the first save. It is needed where writes can arrive before this instance
+        /// saved anything itself - replayed writes from other instances (<see cref="UseEntityWriteBackplane{TContext}"/>).
+        /// </summary>
+        /// <typeparam name="TContext">the context</typeparam>
+        /// <param name="services">the services-collection to register in</param>
+        /// <param name="modelFactory">builds the model, e.g. from a design-time instance that needs no connection</param>
+        /// <returns>the same services-collection</returns>
+        public static IServiceCollection UseEntitySignalModel<TContext>(this IServiceCollection services,
+            Func<IServiceProvider, Microsoft.EntityFrameworkCore.Metadata.IModel> modelFactory)
+            where TContext : DbContext
+        {
+            services.AddSingleton(new EntitySignalModelSource<TContext>(modelFactory));
             return services;
         }
 

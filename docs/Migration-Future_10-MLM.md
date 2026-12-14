@@ -11757,6 +11757,19 @@ services.NotifyModuleDataChanged("/Calendar/Bookings", tenantName,
   Das zählt bei jedem Schreiben ins Topic `Bookings` neu (Topic wie üblich über `EntitySignalOptions<MyContext>`
   zuordnen). Voraussetzung ist, dass `MyContext` den `EntityWriteTrackerInterceptor` hat. Damit nur der betroffene
   Mandant nachzählt, brauchen die Entitäten eine `TenantId` oder `[WritePartitionSource]`; sonst zählen alle Mandanten.
+- **Kontexte, die nicht in der DI stehen** (Plugin-Fabrik): Ab `5.0.0-PRE303` geht das ohne Zutun. Der Interceptor
+  übergibt dem Tracker beim ersten Speichern das EF-Modell, und das Signal ordnet Tabellen darüber den Topics zu.
+  Bis `PRE302` fand das Signal das Modell nur über die DI und merkte sich eine leere Zuordnung bis zum Neustart.
+  Jetzt sucht es weiter: sofort, sobald der Tracker ein Modell hat, sonst höchstens alle 30 s. Nur wo Schreibvorgänge
+  ankommen können, bevor die Instanz selbst einmal gespeichert hat (wiedereingespielte über die Backplane, 153.4),
+  braucht es eine Modellquelle:
+
+  ```csharp
+  services.UseEntitySignalModel<CustomersDbContext>(_ => CustomersDbContext.DesignTimeInstance().Model);
+  ```
+
+  Fehlt das Modell, meldet das Signal das einmal als **Warning** mit den Topic-Namen. Ebenso meldet es Topics, die
+  auf keine Tabelle des Modells passen.
 
 **Blazor-Empfänger** (`ITVComponents.WebCoreToolkit.Blazor.SharedComponents`):
 

@@ -37,7 +37,14 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
         private readonly IServiceScopeFactory scopeFactory;
         private readonly EntitySignalOptions options;
         private readonly EntitySignalDebounceSettings configuredDebounce;
-        private readonly Lazy<TableTopicMap> map;
+        private readonly EntitySignalModelSource<TContext> modelSource;
+        private readonly object mapLock = new();
+        private volatile TableTopicMap map;
+        private DateTime nextMapAttemptUtc = DateTime.MinValue;
+        private bool modelMissingLogged;
+
+        /// <summary>How long to wait before looking for the model again through DI or the model source.</summary>
+        private static readonly TimeSpan MapRetryInterval = TimeSpan.FromSeconds(30);
         private readonly Lazy<EntitySignalDebounceSettings> debounce;
 
         /// <summary>Die zuletzt gelesene Fassung - sie gilt, solange keine neue da ist.</summary>
@@ -71,15 +78,18 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
         /// <param name="debounceSettings">
         /// the per-topic collecting windows - process-wide, hence not bound to the context
         /// </param>
+        /// <param name="modelSource">optional: supplies the model when the context is not resolvable from DI and
+        /// writes may arrive before it saved once (see <c>UseEntitySignalModel</c>)</param>
         public EntityChangeSignal(IEntityWriteTracker<TContext> tracker, IServiceScopeFactory scopeFactory,
             IOptions<EntitySignalOptions<TContext>> options,
-            IOptions<EntitySignalDebounceSettings> debounceSettings = null)
+            IOptions<EntitySignalDebounceSettings> debounceSettings = null,
+            EntitySignalModelSource<TContext> modelSource = null)
         {
             this.tracker = tracker;
+            this.modelSource = modelSource;
             this.scopeFactory = scopeFactory;
             this.options = options.Value;
             configuredDebounce = debounceSettings?.Value;
-            map = new Lazy<TableTopicMap>(BuildMap, isThreadSafe: true);
             debounce = new Lazy<EntitySignalDebounceSettings>(LoadDebounceSettings, isThreadSafe: true);
             tracker.TablesWritten += OnTablesWritten;
             tracker.PartitionedTablesWritten += OnPartitionedTablesWritten;
@@ -111,7 +121,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
             }
 
             var result = DateTime.MinValue;
-            foreach (var table in map.Value.TablesFor(topic))
+            foreach (var table in Map.TablesFor(topic))
             {
                 var lastWrite = tracker.GetLastWrite(table);
                 if (lastWrite > result)
@@ -136,7 +146,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
             try
             {
                 affectedTopics = tables
-                    .SelectMany(t => map.Value.TopicsForTable.TryGetValue(t, out var topics)
+                    .SelectMany(t => Map.TopicsForTable.TryGetValue(t, out var topics)
                         ? topics
                         : Enumerable.Empty<string>())
                     .Distinct()
@@ -424,7 +434,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
                 perTopic = new Dictionary<string, TenantAccumulator>(StringComparer.OrdinalIgnoreCase);
                 foreach (var write in writes)
                 {
-                    if (!map.Value.TopicsForTable.TryGetValue(write.Table, out var topics))
+                    if (!Map.TopicsForTable.TryGetValue(write.Table, out var topics))
                     {
                         continue;
                     }
@@ -600,45 +610,110 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
             }
         }
 
-        private TableTopicMap BuildMap()
+        /// <summary>
+        /// The table-to-topic map. Built once a model is known and kept from then on. Until then an empty map is
+        /// answered and the model is looked for again: at once when the write tracker got it from a save, otherwise
+        /// at most every <see cref="MapRetryInterval"/> through the model source and DI - an empty map must not stick
+        /// for the lifetime of the process just because the context was not resolvable at the first look.
+        /// </summary>
+        private TableTopicMap Map
         {
-            var tableToTopics = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            get
+            {
+                var current = map;
+                if (current != null)
+                {
+                    return current;
+                }
+
+                lock (mapLock)
+                {
+                    if (map != null)
+                    {
+                        return map;
+                    }
+
+                    var trackerModel = tracker.Model;
+                    if (trackerModel == null && DateTime.UtcNow < nextMapAttemptUtc)
+                    {
+                        return TableTopicMap.Empty;
+                    }
+
+                    var built = BuildMap(trackerModel);
+                    if (built != null)
+                    {
+                        map = built;
+                        return built;
+                    }
+
+                    nextMapAttemptUtc = DateTime.UtcNow + MapRetryInterval;
+                    return TableTopicMap.Empty;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Builds the map from the first model available: the one the write tracker saw at a save, the registered
+        /// <see cref="EntitySignalModelSource{TContext}"/>, or a context resolved from DI. Null when there is none yet.
+        /// </summary>
+        private TableTopicMap BuildMap(Microsoft.EntityFrameworkCore.Metadata.IModel model)
+        {
+            var configuredTopics = options.Topics;
             try
             {
-                var configuredTopics = options.Topics;
-                using var scope = scopeFactory.CreateScope();
-                if (scope.ServiceProvider.GetService(typeof(TContext)) is DbContext ctx)
+                if (model == null)
                 {
-                    foreach (var entityType in ctx.Model.GetEntityTypes())
-                    {
-                        var table = entityType.GetTableName();
-                        if (string.IsNullOrEmpty(table))
-                        {
-                            continue;
-                        }
-
-                        foreach (var topic in configuredTopics)
-                        {
-                            if (topic.Value.Any(configured => Covers(configured, entityType.ClrType)))
-                            {
-                                if (!tableToTopics.TryGetValue(table, out var set))
-                                {
-                                    tableToTopics[table] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                                }
-
-                                set.Add(topic.Key);
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    LogEnvironment.LogEvent($"EntityChangeSignal could not resolve {typeof(TContext)} to build its table-map.", LogSeverity.Report);
+                    using var scope = scopeFactory.CreateScope();
+                    model = modelSource?.GetModel(scope.ServiceProvider)
+                            ?? (scope.ServiceProvider.GetService(typeof(TContext)) as DbContext)?.Model;
                 }
             }
             catch (Exception ex)
             {
-                LogEnvironment.LogEvent($"EntityChangeSignal failed to build its table-map: {ex}", LogSeverity.Error);
+                LogEnvironment.LogEvent($"EntityChangeSignal<{typeof(TContext).Name}> could not obtain the model to map its topics: {ex.OutlineException()}", LogSeverity.Error);
+                return null;
+            }
+
+            if (model == null)
+            {
+                if (configuredTopics.Count != 0 && !modelMissingLogged)
+                {
+                    modelMissingLogged = true;
+                    LogEnvironment.LogEvent($"EntityChangeSignal<{typeof(TContext).Name}> has no model yet - topics {string.Join(", ", configuredTopics.Keys)} do not fire until the context saved once with the write tracker, or a model is registered (UseEntitySignalModel). The context is not resolvable from DI (plugin factory?).",
+                        LogSeverity.Warning);
+                }
+
+                return null;
+            }
+
+            var tableToTopics = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entityType in model.GetEntityTypes())
+            {
+                var table = entityType.GetTableName();
+                if (string.IsNullOrEmpty(table))
+                {
+                    continue;
+                }
+
+                foreach (var topic in configuredTopics)
+                {
+                    if (topic.Value.Any(configured => Covers(configured, entityType.ClrType)))
+                    {
+                        if (!tableToTopics.TryGetValue(table, out var set))
+                        {
+                            tableToTopics[table] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        }
+
+                        set.Add(topic.Key);
+                    }
+                }
+            }
+
+            var unmatched = configuredTopics.Keys.Where(k => !tableToTopics.Values.Any(s => s.Contains(k))).ToArray();
+            if (unmatched.Length != 0)
+            {
+                LogEnvironment.LogEvent($"EntityChangeSignal<{typeof(TContext).Name}>: topics {string.Join(", ", unmatched)} match no table of the model - they never fire. Check the entity types configured in EntitySignalOptions<{typeof(TContext).Name}>.",
+                    LogSeverity.Warning);
             }
 
             return new TableTopicMap(tableToTopics);
@@ -677,6 +752,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
         private sealed class TableTopicMap
         {
             private readonly Dictionary<string, string[]> topicToTables;
+
+            public static readonly TableTopicMap Empty = new(new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase));
 
             public TableTopicMap(Dictionary<string, HashSet<string>> tableToTopics)
             {

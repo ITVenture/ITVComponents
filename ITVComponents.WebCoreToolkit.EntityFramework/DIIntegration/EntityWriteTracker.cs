@@ -22,6 +22,20 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.DIIntegration
         /// <inheritdoc />
         public bool SupportsPartitions => true;
 
+        private Microsoft.EntityFrameworkCore.Metadata.IModel model;
+
+        /// <inheritdoc />
+        public Microsoft.EntityFrameworkCore.Metadata.IModel Model => System.Threading.Volatile.Read(ref model);
+
+        /// <inheritdoc />
+        public void ReportModel(Microsoft.EntityFrameworkCore.Metadata.IModel model)
+        {
+            if (model != null)
+            {
+                System.Threading.Interlocked.CompareExchange(ref this.model, model, null);
+            }
+        }
+
         public void MarkWritten(params string[] tables)
         {
             var nw = DateTime.UtcNow;

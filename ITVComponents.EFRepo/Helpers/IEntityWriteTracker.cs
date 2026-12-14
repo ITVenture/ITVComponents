@@ -75,5 +75,21 @@ namespace ITVComponents.EFRepo.Helpers
         /// partitioned channel use it to decide whether it is available at all.
         /// </summary>
         public bool SupportsPartitions => false;
+
+        /// <summary>
+        /// The EF model of the context, as the write-tracker interceptor saw it at the first save - or null while
+        /// nothing was saved yet (or the tracker does not keep it). Lets consumers map tables to entity types even
+        /// when the context is not resolvable from DI (e.g. created by the plugin factory).
+        /// </summary>
+        public Microsoft.EntityFrameworkCore.Metadata.IModel Model => null;
+
+        /// <summary>
+        /// Called by the write-tracker interceptor with the model of the saving context. Only the first model is
+        /// kept. The default implementation ignores it.
+        /// </summary>
+        /// <param name="model">the model of the saving context</param>
+        public void ReportModel(Microsoft.EntityFrameworkCore.Metadata.IModel model)
+        {
+        }
     }
 }

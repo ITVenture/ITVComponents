@@ -163,6 +163,14 @@ namespace ITVComponents.EFRepo.Interceptors
                 return;
             }
 
+            // The model travels with the write: consumers mapping tables to entity types need it, and the context
+            // may not be resolvable anywhere else (plugin factory). Only the first report is kept - cheap after that.
+            var modelTracker = localTracker ?? ResolveTracker(context);
+            if (modelTracker != null && modelTracker.Model == null)
+            {
+                modelTracker.ReportModel(context.Model);
+            }
+
             var changed = context.ChangeTracker.Entries()
                 .Where(n => n.State == EntityState.Added || n.State == EntityState.Modified || n.State == EntityState.Deleted)
                 .ToArray();
@@ -172,7 +180,7 @@ namespace ITVComponents.EFRepo.Interceptors
             }
 
             // Reading partitions costs lookups; only spend them when the tracker can pass them on at all.
-            bool partitioned = (localTracker ?? ResolveTracker(context))?.SupportsPartitions == true;
+            bool partitioned = modelTracker?.SupportsPartitions == true;
             var save = pendingSaves.GetValue(context, _ => new PendingSave());
             using var lookup = new PartitionLookup(this, context);
             foreach (var entry in changed)
