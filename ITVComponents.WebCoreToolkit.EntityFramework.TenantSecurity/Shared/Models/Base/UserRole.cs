@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using ITVComponents.DataAccess;
 using Microsoft.EntityFrameworkCore;
@@ -26,9 +27,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
         public int? RoleId { get;set; }
 
         [ForeignKey(nameof(TenantUserId))]
+        [WritePartitionSource]
         public virtual TTenantUser User { get;set; }
 
         [ForeignKey(nameof(RoleId))]
+        [WritePartitionSource]
         public virtual TRole Role { get; set; }
     }
 }

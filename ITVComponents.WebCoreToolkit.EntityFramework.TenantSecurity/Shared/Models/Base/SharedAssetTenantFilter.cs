@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
@@ -34,6 +35,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
         [Required, MaxLength(128)]
         public string LabelFilter { get; set; }
 
+        [WritePartitionSource]
         public virtual TSharedAsset Asset { get; set; }
     }
 }

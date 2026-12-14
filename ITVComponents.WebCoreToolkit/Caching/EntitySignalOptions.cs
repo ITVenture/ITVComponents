@@ -19,6 +19,7 @@ namespace ITVComponents.WebCoreToolkit.Caching
     public class EntitySignalOptions
     {
         private readonly Dictionary<string, HashSet<Type>> topics = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> downwardTopics = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Adds the given entity types to a topic (creating it if necessary). Repeated calls for the same
@@ -49,6 +50,35 @@ namespace ITVComponents.WebCoreToolkit.Caching
 
             return this;
         }
+
+        /// <summary>
+        /// Declares that child tenants inherit the data behind the given topics (roles, permissions, settings in a
+        /// tenant hierarchy): a tenant-scoped change in a tenant then also concerns its descendants
+        /// (<see cref="TenantChange.InheritsDownwards"/>). Data that is only ever seen in its own tenant (e.g. a
+        /// shop's bookings) is not declared here.
+        /// </summary>
+        /// <param name="topicNames">the topics</param>
+        /// <returns>this instance for chaining</returns>
+        public EntitySignalOptions InheritsDownwards(params string[] topicNames)
+        {
+            foreach (var topic in topicNames ?? Array.Empty<string>())
+            {
+                if (!string.IsNullOrEmpty(topic))
+                {
+                    downwardTopics.Add(topic);
+                }
+            }
+
+            return this;
+        }
+
+        /// <summary>
+        /// Whether child tenants inherit the data behind the topic (see <see cref="InheritsDownwards"/>).
+        /// </summary>
+        /// <param name="topic">the topic</param>
+        /// <returns>true when a change in a tenant also concerns its descendants</returns>
+        public bool IsInheritedDownwards(string topic)
+            => !string.IsNullOrEmpty(topic) && downwardTopics.Contains(topic);
 
         /// <summary>
         /// Gets a snapshot of the configured topic-to-types mapping.

@@ -15,6 +15,7 @@ namespace ITVComponents.WebCoreToolkit.Models
     {
         private string metadata;
         private IReadOnlyDictionary<string, string> metadataValues;
+        private string counterVal;
 
         public string DisplayName { get; set; }
 
@@ -47,7 +48,34 @@ namespace ITVComponents.WebCoreToolkit.Models
 
         public bool IsValid => !string.IsNullOrEmpty(Url) || Children.Any(n => n.IsValid);
 
-        public string CounterVal { get; set; }
+        /// <summary>
+        /// The number shown at the entry: the first row of its counter query (see <see cref="CounterQueryName"/>),
+        /// <c>"..."</c> on a parent whose children have a number, or empty for "no number". Only SET by the
+        /// toolkit - drawing it is up to the host's menu component. Setting it makes it the entry's own value.
+        /// </summary>
+        public string CounterVal
+        {
+            get => counterVal;
+            set
+            {
+                counterVal = value;
+                CounterIsAggregate = false;
+            }
+        }
+
+        /// <summary>
+        /// True when <see cref="CounterVal"/> is not the entry's own number but the <c>"..."</c> standing in for
+        /// its children's. Such a value is recalculated (and dropped again) when the children change.
+        /// </summary>
+        public bool CounterIsAggregate { get; private set; }
+
+        /// <summary>
+        /// The name of the diagnostics query that feeds <see cref="CounterVal"/>
+        /// (<c>counter4{Url with "/" replaced by "_"}</c>), or null when the entry has none - either because no
+        /// such query is assigned to the tenant or because the user lacks its permission. Recorded while the menu
+        /// is built, so recounting does not have to look the query up again.
+        /// </summary>
+        public string CounterQueryName { get; set; }
 
         public bool Active { get; private set; }
 
@@ -129,15 +157,31 @@ namespace ITVComponents.WebCoreToolkit.Models
                 Active = Children.Any(c => c.Active);
             }
 
-            if (string.IsNullOrEmpty(CounterVal))
+            UpdateAggregateCounter();
+            DisplayName = DisplayName.Translate(jsonLanguageRecord);
+        }
+
+        /// <summary>
+        /// Recalculates the <c>"..."</c> of every parent below and including this entry, bottom-up - after some
+        /// entries' own <see cref="CounterVal"/> changed. Sets it where a child that is not the active one has a
+        /// number, and removes it again where none has any more. An entry's own number is never touched.
+        /// </summary>
+        public void RecalculateAggregateCounters()
+        {
+            Children.ForEach(n => n.RecalculateAggregateCounters());
+            UpdateAggregateCounter();
+        }
+
+        private void UpdateAggregateCounter()
+        {
+            if (!string.IsNullOrEmpty(counterVal) && !CounterIsAggregate)
             {
-                if (Children.Any(c => !string.IsNullOrEmpty(c.CounterVal) && !c.Active))
-                {
-                    CounterVal = "...";
-                }
+                return;
             }
 
-            DisplayName = DisplayName.Translate(jsonLanguageRecord);
+            bool childHasNumber = Children.Any(c => !string.IsNullOrEmpty(c.CounterVal) && !c.Active);
+            counterVal = childHasNumber ? "..." : null;
+            CounterIsAggregate = childHasNumber;
         }
     }
 }

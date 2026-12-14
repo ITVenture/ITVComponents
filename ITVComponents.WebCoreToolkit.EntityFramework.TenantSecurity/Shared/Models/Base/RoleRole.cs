@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
@@ -27,10 +28,12 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
 
         [ForeignKey(nameof(PermittedRoleId))]
         [InverseProperty("PermissiveRoles")]
+        [WritePartitionSource]
         public virtual TRole PermittedRole { get; set; }
 
         [ForeignKey(nameof(PermissiveRoleId))]
         [InverseProperty("PermittedRoles")]
+        [WritePartitionSource]
         public virtual TRole PermissiveRole { get; set; }
 
         public virtual ICollection<TRolePermission> ResultingLinks { get; set; } = new List<TRolePermission>();

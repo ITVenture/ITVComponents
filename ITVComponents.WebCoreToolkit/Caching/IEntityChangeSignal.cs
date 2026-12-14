@@ -51,6 +51,25 @@ namespace ITVComponents.WebCoreToolkit.Caching
         /// Handlers run on the writer's thread and must marshal to their own synchronization context.
         /// </summary>
         event Action<string> Changed;
+
+        /// <summary>
+        /// Raised in addition to <see cref="Changed"/>: the changed topic together with the tenants whose rows were
+        /// written (<see cref="TenantChange.TenantIds"/>; null = global). Lets a receiver ignore changes of other
+        /// tenants - use <see cref="TenantChange.Concerns"/> to decide. Only raised when
+        /// <see cref="SupportsTenantChanges"/> is true; receivers must otherwise stay on <see cref="Changed"/>.
+        /// Handlers run on a thread-pool thread and must marshal to their own synchronization context.
+        /// </summary>
+        event Action<TenantChange> TenantChanged
+        {
+            add { }
+            remove { }
+        }
+
+        /// <summary>
+        /// True when this signal raises <see cref="TenantChanged"/> - i.e. the write tracker behind it reports the
+        /// tenants of the written rows.
+        /// </summary>
+        bool SupportsTenantChanges => false;
     }
 
     /// <summary>

@@ -5,12 +5,13 @@ using ITVComponents.WebCoreToolkit.Security;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
 {
     /// <summary>
     /// Wrapper component that re-renders its <see cref="ChildContent"/> when a watched
-    /// <see cref="EntityChangeScope"/> changes (driven by the singleton <see cref="IEntityChangeSignal"/>), so
+    /// topic (see <see cref="EntityChangeTopics"/>) changes (driven by the singleton <see cref="IEntityChangeSignal"/>), so
     /// an already rendered navigation menu / page reflects permission-, role- or menu-changes without a fresh
     /// circuit. Optionally re-resolves the <see cref="IPermissionScope"/> first, so the re-render evaluates
     /// against freshly selected permissions. Becomes a transparent pass-through when no change-signal is
@@ -19,8 +20,9 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
     /// </summary>
     public class EntityChangeRefresher : ComponentBase, IDisposable
     {
-        private IEntityChangeSignal? signal;
+        private EntityChangeSubscription? subscription;
         private IPermissionScope? permissionScope;
+        private ILogger? logger;
         private bool disposed;
 
         [Inject] private IServiceProvider Services { get; set; } = default!;
@@ -33,10 +35,18 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         [Parameter] public string Watch { get; set; } = EntityChangeTopics.Navigation;
 
         /// <summary>
-        /// When true (default), the permission-scope is re-resolved before re-rendering, so freshly granted or
+        /// When true, the permission-scope is re-resolved before re-rendering, so freshly granted or
         /// revoked rights take effect in the re-rendered content.
         /// </summary>
         [Parameter] public bool RefreshPermissionScope { get; set; } = true;
+
+        /// <summary>
+        /// When true (default), only changes that concern this circuit's tenant cause a refresh: changes of the
+        /// tenant itself, of one of its ancestors for a topic that children inherit, and global changes. Without a
+        /// tenant-aware write tracker this falls back to reacting to every change of the topic. Set to false to
+        /// react to the topic in every tenant.
+        /// </summary>
+        [Parameter] public bool TenantScoped { get; set; } = true;
 
         /// <summary>Invoked on the renderer's sync-context after a relevant change, before the re-render.</summary>
         [Parameter] public EventCallback OnChanged { get; set; }
@@ -48,18 +58,19 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         protected override void OnInitialized()
         {
             // Both optional: signal only exists when the EntityWriteTracker is active.
-            signal = Services.GetService<IEntityChangeSignal>();
+            var signal = Services.GetService<IEntityChangeSignal>();
             permissionScope = Services.GetService<IPermissionScope>();
+            logger = Services.GetService<ILogger<EntityChangeRefresher>>();
             if (signal != null)
             {
-                signal.Changed += OnSignalChanged;
+                subscription = new EntityChangeSubscription(signal, TenantScoped, () => Watch, permissionScope,
+                    Services.GetService<ITenantHierarchy>(), OnSignalChanged);
             }
         }
 
-        private void OnSignalChanged(string topic)
+        private void OnSignalChanged(Func<bool> concernsMe)
         {
-            // A security write raises both Security and Navigation, so a Navigation watcher reacts to it too.
-            if (disposed || !string.Equals(topic, Watch, StringComparison.OrdinalIgnoreCase))
+            if (disposed)
             {
                 return;
             }
@@ -68,8 +79,8 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
             _ = InvokeAsync(async () =>
             {
                 // The singleton signal can fire into a circuit that is being torn down between the raise and
-                // this callback running; resolving/using its (now disposed) scope would throw. Guard + swallow
-                // so a dead circuit can never break the dispatch for the live ones.
+                // this callback running; resolving/using its (now disposed) scope would throw. Guard so a dead
+                // circuit can never break the dispatch for the live ones.
                 if (disposed)
                 {
                     return;
@@ -77,6 +88,11 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
 
                 try
                 {
+                    if (!concernsMe())
+                    {
+                        return;
+                    }
+
                     if (RefreshPermissionScope)
                     {
                         permissionScope?.Refresh();
@@ -95,9 +111,10 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
                         StateHasChanged();
                     }
                 }
-                catch (ObjectDisposedException)
+                catch (ObjectDisposedException ex)
                 {
-                    // circuit/scope torn down underneath us — nothing left to refresh.
+                    // circuit/scope torn down underneath us - nothing left to refresh, but say so.
+                    logger?.LogDebug(ex, "Skipped the refresh for topic {Topic}: the circuit was torn down.", Watch);
                 }
             });
         }
@@ -115,10 +132,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         public void Dispose()
         {
             disposed = true;
-            if (signal != null)
-            {
-                signal.Changed -= OnSignalChanged;
-            }
+            subscription?.Dispose();
         }
     }
 }

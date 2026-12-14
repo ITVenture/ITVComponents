@@ -89,6 +89,70 @@ namespace ITVComponents.WebCoreToolkit.Navigation
         private bool IsStale()
             => changeSignal != null && changeSignal.GetLastChange(EntityChangeTopics.Navigation) > builtAtUtc;
 
+        /// <inheritdoc />
+        public event EventHandler CountersChanged;
+
+        /// <inheritdoc />
+        public bool HasCounter(string moduleUrl)
+            => rootObject != null && Flatten(rootObject.Children).Any(n => n.CounterQueryName != null && IsModule(n, moduleUrl));
+
+        /// <inheritdoc />
+        public bool RefreshCounters(string moduleUrl = null)
+        {
+            if (rootObject == null)
+            {
+                // never built: nothing is shown, and the first build counts anyway
+                return false;
+            }
+
+            if (IsStale())
+            {
+                // the menu itself changed - a rebuild counts every number afresh
+                EnsureBuilt();
+                CountersChanged?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+
+            if (builder is not INavigationCounterSource source)
+            {
+                return false;
+            }
+
+            bool changed = false;
+            foreach (var node in Flatten(rootObject.Children))
+            {
+                if (node.CounterQueryName == null || (moduleUrl != null && !IsModule(node, moduleUrl)))
+                {
+                    continue;
+                }
+
+                var value = source.ReadCounter(node.CounterQueryName);
+                bool differs = node.CounterIsAggregate ? value != null : !string.Equals(value, node.CounterVal, StringComparison.Ordinal);
+                if (differs)
+                {
+                    node.CounterVal = value;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                rootObject.RecalculateAggregateCounters();
+                CountersChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            return changed;
+        }
+
+        private static IEnumerable<NavigationMenu> Flatten(IEnumerable<NavigationMenu> nodes)
+            => nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+
+        private static bool IsModule(NavigationMenu node, string moduleUrl)
+        {
+            var nodePath = string.IsNullOrEmpty(node.ModuleUrl) ? AppLinkPath.Normalize(node.Url) : node.ModuleUrl;
+            return string.Equals(nodePath?.TrimEnd('/'), AppLinkPath.Normalize(moduleUrl)?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>
         /// Finds the deepest navigation node whose Url equals <paramref name="path"/> (case-insensitive, tolerant
         /// of a trailing slash). Returns null when the path has no navigation entry.

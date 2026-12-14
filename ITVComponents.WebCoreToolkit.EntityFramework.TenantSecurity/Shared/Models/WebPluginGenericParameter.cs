@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -21,6 +22,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
         public int WebPluginId { get; set; }
 
         [ForeignKey(nameof(WebPluginId))]
+        [WritePartitionSource]
         public virtual TWebPlugin Plugin { get; set; }
     }
 }

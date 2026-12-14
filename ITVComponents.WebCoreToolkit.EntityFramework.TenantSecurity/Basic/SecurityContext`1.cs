@@ -355,7 +355,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Basic
         /// Zeilen geliefert - ohne ShowAllTenants-Escalation und ohne Per-Tenant-Permission.
         /// </summary>
         public IReadOnlyList<TenantIdentity> ReadAllTenants()
-            => Tenants.AsNoTracking().Select(t => new TenantIdentity(t.TenantId, t.TenantName)).ToList();
+            => Tenants.AsNoTracking().Select(t => new TenantIdentity(t.TenantId, t.TenantName, (int?)null)).ToList();
 
         [ForeignKeySecurity(ToolkitPermission.Sysadmin, "Sysadmin")]
         public DbSet<TenantTemplate> TenantTemplates { get; set; }

@@ -258,7 +258,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.CoreIdenti
         /// Zeilen geliefert - ohne ShowAllTenants-Escalation und ohne Per-Tenant-Permission.
         /// </summary>
         public IReadOnlyList<TenantIdentity> ReadAllTenants()
-            => Tenants.AsNoTracking().Select(t => new TenantIdentity(t.TenantId, t.TenantName)).ToList();
+            => Tenants.AsNoTracking().Select(t => new TenantIdentity(t.TenantId, t.TenantName, (int?)null)).ToList();
 
         public DbSet<FlatTenantSetting> TenantSettings { get; set; }
 

@@ -122,7 +122,12 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Ext
                 o.Add(EntityChangeTopics.Navigation, DefaultSecurityEntities);
                 // Plugin buffers (ServiceProviderExtensions.GetObjectProvider) read again after such a change.
                 o.Add(EntityChangeTopics.PluginConfiguration, DefaultPluginConfigurationEntities);
+                // In a tenant hierarchy roles, permissions, menus and settings of a tenant reach its children.
+                o.InheritsDownwards(EntityChangeTopics.Security, EntityChangeTopics.Navigation, EntityChangeTopics.PluginConfiguration);
             });
+
+            // Routes the tenant-scoped notifications along the tenant tree (reads IAllTenantsReader).
+            ITVComponents.WebCoreToolkit.Extensions.DependencyExtensions.AddTenantHierarchy(services);
 
             // Die Registrierung selbst ist nicht security-spezifisch und liegt deshalb im
             // EntityFramework-Paket: offen generisch (fuer JEDEN Kontext aufloesbar, sobald er einen

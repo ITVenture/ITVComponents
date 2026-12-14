@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using ITVComponents.Helpers;
+using ITVComponents.Logging;
 using ITVComponents.WebCoreToolkit.EntityFramework.Extensions;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared;
 using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.DependencyInjection;
@@ -24,7 +26,7 @@ using Microsoft.Extensions.Options;
 
 namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Navigation
 {
-    public abstract class DbNavigationBuilder<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> : INavigationBuilder
+    public abstract class DbNavigationBuilder<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> : INavigationBuilder, INavigationCounterSource
         where TRole : Role<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole>
         where TPermission : Permission<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole>
         where TUserRole : UserRole<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole>
@@ -107,7 +109,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Nav
             {
                 using var tmp = ConfigureNavigationAccess(navContext);
                 NavigationMenu retVal = new NavigationMenu();
-                retVal.Children.AddRange(SelectNavigation(navContext, null).ToArray());
+                var counterQueries = LoadCounterQueries(navContext);
+                retVal.Children.AddRange(SelectNavigation(navContext, null, counterQueries).ToArray());
                 return retVal;
             }
         }
@@ -123,7 +126,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Nav
         private ISecurityContext<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> CreateDetachedContext()
             => contextFactory.Create<ISecurityContext<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig>>();
 
-        private IEnumerable<NavigationMenu> SelectNavigation(ISecurityContext<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> context, int? parent)
+        private IEnumerable<NavigationMenu> SelectNavigation(ISecurityContext<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> context, int? parent, IReadOnlyDictionary<string, string> counterQueries)
         {
             var items = SelectNavigationLevelRaw(context, parent);
             foreach (var item in items)
@@ -147,26 +150,91 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Nav
                 if ((!options.Value.CheckPermissions || string.IsNullOrEmpty(ret.RequiredPermission) || services.VerifyUserPermissions(new[] {ret.RequiredPermission})) &&
                     (!options.Value.CheckFeatures || string.IsNullOrEmpty(ret.RequiredFeature) || services.VerifyActivatedFeatures(new[]{ret.RequiredFeature}, out _)))
                 {
-                    ret.Children.AddRange(SelectNavigation(context, item.NavigationMenuId).ToArray());
+                    ret.Children.AddRange(SelectNavigation(context, item.NavigationMenuId, counterQueries).ToArray());
                     if (!string.IsNullOrEmpty(item.Url))
                     {
-                        var queryName = $"counter4{item.Url.Replace("/","_")}";
-                        var qry = context.TenantDiagnosticsQueries
-                            .FirstOrDefault(n => n.DiagnosticsQuery.DiagnosticsQueryName == queryName)
-                            ?.DiagnosticsQuery;
-                        if (qry != null && services.VerifyUserPermissions(new []{qry.Permission.PermissionName}))
+                        var queryName = CounterQueryNameFor(item.Url);
+                        if (counterQueries.TryGetValue(queryName, out var queryPermission)
+                            && services.VerifyUserPermissions(new[] { queryPermission }))
                         {
-                            using var ctx = services.ContextForDiagnosticsQuery(queryName, null, out var def);
-                            var l = ctx.RunDiagnosticsQuery(def, contextUser.User, services, new Dictionary<string, object>()).Cast<object>().FirstOrDefault();
-                            if (l != null)
-                            {
-                                ret.CounterVal = $"{l}";
-                            }
+                            ret.CounterQueryName = queryName;
+                            ret.CounterVal = ReadCounter(queryName);
                         }
                     }
 
                     yield return ret;
                 }
+            }
+        }
+
+        /// <summary>
+        /// The prefix of the diagnostics queries that feed the number at a menu entry.
+        /// </summary>
+        public const string CounterQueryPrefix = "counter4";
+
+        /// <summary>
+        /// The name of the counter query of a menu entry: <c>counter4</c> followed by the entry's url as it is
+        /// stored, every <c>/</c> replaced by <c>_</c> (<c>/Calendar/Bookings</c> - <c>counter4_Calendar_Bookings</c>).
+        /// The same rule the MVC client script (Notifications.js) applies.
+        /// </summary>
+        /// <param name="url">the stored url of the menu entry</param>
+        /// <returns>the name of its counter query</returns>
+        public static string CounterQueryNameFor(string url)
+            => $"{CounterQueryPrefix}{url.Replace("/", "_")}";
+
+        /// <summary>
+        /// Loads the counter queries assigned to the current tenant ONCE per build, with the permission each one
+        /// requires - instead of one lookup per menu entry. Key: query name (case-insensitive), value: permission.
+        /// </summary>
+        /// <param name="context">the detached navigation context</param>
+        /// <returns>the counter queries; empty when they cannot be read (the menu is then built without numbers)</returns>
+        private IReadOnlyDictionary<string, string> LoadCounterQueries(ISecurityContext<TTenant, TUserId, TUser, TRole, TPermission, TUserRole, TRolePermission, TTenantUser, TRoleRole, TGlobalRole, TGlobalRolePermission, TGRoleLRole, TNavigationMenu, TTenantNavigation, TQuery, TQueryParameter, TTenantQuery, TWidget, TWidgetParam, TWidgetLocalization, TUserWidget, TUserProperty, TAssetTemplate, TAssetTemplatePath, TAssetTemplateGrant, TAssetTemplateFeature, TSharedAsset, TSharedAssetUserFilter, TSharedAssetTenantFilter, TClientAppTemplate, TAppPermission, TAppPermissionSet, TClientApp, TClientAppPermission, TClientAppAccess, TWebPlugin, TWebPluginConstant, TWebPluginGenericParameter, TSequence, TTenantSetting, TTenantFeatureActivation, TExternalOAuthService, TExternalOAuthServiceState, TExternalOAuthServiceTenantLogin, TTrustConfig> context)
+        {
+            try
+            {
+                return context.TenantDiagnosticsQueries
+                    .Where(n => n.DiagnosticsQuery.DiagnosticsQueryName.StartsWith(CounterQueryPrefix))
+                    .Select(n => new { n.DiagnosticsQuery.DiagnosticsQueryName, n.DiagnosticsQuery.Permission.PermissionName })
+                    .AsEnumerable()
+                    .GroupBy(n => n.DiagnosticsQueryName, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().PermissionName, StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                // The numbers are decoration; the menu itself must still come up.
+                LogEnvironment.LogEvent($"Could not load the counter queries for the navigation menu - building it without numbers: {ex.OutlineException()}",
+                    LogSeverity.Error);
+                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>
+        /// Runs a counter query and returns its first row as text: the number at the entry. Null means "no number",
+        /// either because the query returned no row or because it failed - a failing count must never break the
+        /// menu, so it is logged and the entry is shown without a number.
+        /// </summary>
+        /// <param name="queryName">the name of the counter query</param>
+        /// <returns>the number as text, or null</returns>
+        public string ReadCounter(string queryName)
+        {
+            try
+            {
+                using var source = services.ContextForDiagnosticsQuery(queryName, null, out var definition);
+                if (source == null)
+                {
+                    LogEnvironment.LogEvent($"Counter query '{queryName}' is assigned to the tenant, but no data source could be resolved for it (query not found in the diagnostics store, no matching context factory, or permission denied). The entry is shown without a number.",
+                        LogSeverity.Error);
+                    return null;
+                }
+
+                var first = source.RunDiagnosticsQuery(definition, contextUser.User, services, new Dictionary<string, object>()).Cast<object>().FirstOrDefault();
+                return first == null ? null : $"{first}";
+            }
+            catch (Exception ex)
+            {
+                LogEnvironment.LogEvent($"Counter query '{queryName}' failed - the entry is shown without a number: {ex.OutlineException()}",
+                    LogSeverity.Error);
+                return null;
             }
         }
 

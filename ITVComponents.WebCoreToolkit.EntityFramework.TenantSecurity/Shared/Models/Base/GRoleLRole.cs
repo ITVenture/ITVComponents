@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -31,6 +32,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
         public virtual TGlobalRole GlobalRole { get; set; }
         
         [ForeignKey(nameof(LocalRoleId))]
+        [WritePartitionSource]
         public virtual TRole LocalRole { get; set; }
 
         [ForeignKey(nameof(OriginId))]

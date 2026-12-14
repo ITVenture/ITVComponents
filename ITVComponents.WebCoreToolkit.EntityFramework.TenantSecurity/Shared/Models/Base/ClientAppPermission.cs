@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
@@ -44,6 +45,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
 
         public virtual TAppPermissionSet PermissionSet { get; set; }
 
+        [WritePartitionSource]
         public virtual TClientApp ClientApp { get; set; }
     }
 }

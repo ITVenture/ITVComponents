@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ITVComponents.EFRepo.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -105,9 +106,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Mod
         public DateTime? LastUsedUtc { get; set; }
 
         [ForeignKey(nameof(ClientAppId))]
+        [WritePartitionSource]
         public virtual TClientApp ClientApp { get; set; }
 
         [ForeignKey(nameof(TenantUserId))]
+        [WritePartitionSource]
         public virtual TTenantUser TenantUser { get; set; }
     }
 }

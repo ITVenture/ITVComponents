@@ -58,6 +58,12 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// </summary>
         [Parameter] public RenderFragment? ChildContent { get; set; }
 
+        /// <summary>
+        /// When true (default), only security changes that concern this circuit's tenant (its own, an ancestor's,
+        /// or global ones) re-check the rights - see <see cref="EntityChangeRefresher.TenantScoped"/>.
+        /// </summary>
+        [Parameter] public bool TenantScoped { get; set; } = true;
+
         /// <inheritdoc />
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
@@ -69,6 +75,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
             // entities (Feature / TenantFeatureActivation) raise the Security topic, so a fixed watch suffices.
             builder.AddComponentParameter(1, nameof(EntityChangeRefresher.Watch), EntityChangeTopics.Security);
             builder.AddComponentParameter(2, nameof(EntityChangeRefresher.RefreshPermissionScope), true);
+            builder.AddComponentParameter(6, nameof(EntityChangeRefresher.TenantScoped), TenantScoped);
             builder.AddComponentParameter(3, nameof(EntityChangeRefresher.ChildContent), (RenderFragment)(b =>
             {
                 if (IsPermitted() && IsFeatureEnabled())

@@ -1,5 +1,13 @@
+using ITVComponents.EFRepo.DataAnnotations;
 using ITVComponents.EFRepo.Helpers;
+using ITVComponents.Helpers;
 using ITVComponents.Logging;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
+using System.Collections.Concurrent;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using System;
@@ -24,8 +32,19 @@ namespace ITVComponents.EFRepo.Interceptors
         private readonly IEntityWriteTracker localTracker;
 
         // A single interceptor instance can be shared by concurrently-saving context instances, so the
-        // collected tables are keyed by the saving context rather than held in an instance field.
-        private readonly ConditionalWeakTable<DbContext, HashSet<string>> pendingTables = new();
+        // collected writes are keyed by the saving context rather than held in an instance field.
+        private readonly ConditionalWeakTable<DbContext, PendingSave> pendingSaves = new();
+
+        /// <summary>
+        /// The navigations marked with <see cref="WritePartitionSourceAttribute"/> per entity type and partition
+        /// property - read from the model once.
+        /// </summary>
+        private static readonly ConcurrentDictionary<(IEntityType, string), INavigation[]> partitionSources = new();
+
+        /// <summary>Context types for which a lookup context could not be created - logged once each.</summary>
+        private static readonly ConcurrentDictionary<Type, byte> lookupContextFailures = new();
+
+        private readonly string partitionProperty;
 
         // Per-async-flow tracking-suppression. A save that runs inside a SuppressTracking() scope still persists
         // normally but is NOT reported to the write-tracker, so it raises no change-signal. Used by bootstrap-style
@@ -65,15 +84,32 @@ namespace ITVComponents.EFRepo.Interceptors
             }
         }
 
-        public EntityWriteTrackerInterceptor(IServiceProvider services)
+        /// <summary>
+        /// Initializes a new instance that resolves the write-tracker from the given (scoped) services.
+        /// </summary>
+        /// <param name="services">the services of the writing scope</param>
+        /// <param name="partitionProperty">the property that holds a row's partition (tenant)</param>
+        public EntityWriteTrackerInterceptor(IServiceProvider services, string partitionProperty = DefaultPartitionProperty)
         {
             this.services = services;
+            this.partitionProperty = string.IsNullOrEmpty(partitionProperty) ? DefaultPartitionProperty : partitionProperty;
         }
 
-        public EntityWriteTrackerInterceptor(IEntityWriteTracker tracker)
+        /// <summary>
+        /// Initializes a new instance that reports to a fixed write-tracker.
+        /// </summary>
+        /// <param name="tracker">the tracker to report to</param>
+        /// <param name="partitionProperty">the property that holds a row's partition (tenant)</param>
+        public EntityWriteTrackerInterceptor(IEntityWriteTracker tracker, string partitionProperty = DefaultPartitionProperty)
         {
             this.localTracker = tracker;
+            this.partitionProperty = string.IsNullOrEmpty(partitionProperty) ? DefaultPartitionProperty : partitionProperty;
         }
+
+        /// <summary>
+        /// The property that holds a row's partition unless configured otherwise: the tenant id.
+        /// </summary>
+        public const string DefaultPartitionProperty = "TenantId";
 
         public InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
         {
@@ -114,48 +150,64 @@ namespace ITVComponents.EFRepo.Interceptors
         }
 
         /// <summary>
-        /// Collects the tables behind the currently pending changes. Must run while the change-tracker entries
-        /// still carry their Added/Modified/Deleted states (i.e. before the save accepts the changes).
+        /// Collects the written rows. Must run while the change-tracker entries still carry their
+        /// Added/Modified/Deleted states (i.e. before the save accepts the changes). The partition a row belonged
+        /// to BEFORE the save (deleted and modified rows) is read here, because a deleted row is gone afterwards;
+        /// the partition AFTER the save (added and modified rows) is read in <see cref="FlushPending"/>, when the
+        /// keys of rows added in the same save are final.
         /// </summary>
         private void CollectPending(DbContext context)
         {
-            if (context == null)
+            if (context == null || suppressed.Value)
             {
                 return;
             }
 
-            var tables = context.ChangeTracker.Entries()
-                .Select(n => n.Metadata.GetTableName())
-                .Where(n => !string.IsNullOrEmpty(n))
-                .Distinct()
+            var changed = context.ChangeTracker.Entries()
+                .Where(n => n.State == EntityState.Added || n.State == EntityState.Modified || n.State == EntityState.Deleted)
                 .ToArray();
-            if (tables.Length == 0)
+            if (changed.Length == 0)
             {
                 return;
             }
 
-            var set = pendingTables.GetValue(context, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            lock (set)
+            // Reading partitions costs lookups; only spend them when the tracker can pass them on at all.
+            bool partitioned = (localTracker ?? ResolveTracker(context))?.SupportsPartitions == true;
+            var save = pendingSaves.GetValue(context, _ => new PendingSave());
+            using var lookup = new PartitionLookup(this, context);
+            foreach (var entry in changed)
             {
-                foreach (var table in tables)
+                var table = entry.Metadata.GetTableName();
+                if (string.IsNullOrEmpty(table))
                 {
-                    set.Add(table);
+                    continue;
+                }
+
+                var write = new PendingWrite(table, entry, entry.State);
+                if (partitioned && entry.State != EntityState.Added)
+                {
+                    ResolvePartitions(entry, true, write.Partitions, lookup);
+                }
+
+                lock (save)
+                {
+                    save.Writes.Add(write);
                 }
             }
         }
 
         /// <summary>
-        /// Marks the collected tables as written — invoked after the save completed, so the persisted data is
-        /// already visible when receivers of <see cref="IEntityWriteTracker.TablesWritten"/> re-select.
+        /// Reports the collected writes — invoked after the save completed, so the persisted data is already
+        /// visible when receivers of <see cref="IEntityWriteTracker.TablesWritten"/> re-select.
         /// </summary>
         private void FlushPending(DbContext context)
         {
-            if (context == null || !pendingTables.TryGetValue(context, out var set))
+            if (context == null || !pendingSaves.TryGetValue(context, out var save))
             {
                 return;
             }
 
-            pendingTables.Remove(context);
+            pendingSaves.Remove(context);
 
             // A save that ran inside a SuppressTracking() scope is persisted but deliberately not reported, so it
             // raises no change-signal (the pending set is still cleared above to avoid leaking it).
@@ -172,23 +224,47 @@ namespace ITVComponents.EFRepo.Interceptors
                 return;
             }
 
-            string[] tables;
-            lock (set)
+            PendingWrite[] writes;
+            lock (save)
             {
-                tables = set.ToArray();
+                writes = save.Writes.ToArray();
             }
 
-            if (tables.Length != 0)
+            if (writes.Length == 0)
             {
-                tracker.MarkWritten(tables);
+                return;
             }
+
+            if (tracker.SupportsPartitions)
+            {
+                using var lookup = new PartitionLookup(this, context);
+                foreach (var write in writes.Where(w => w.State != EntityState.Deleted))
+                {
+                    ResolvePartitions(write.Entry, false, write.Partitions, lookup);
+                }
+            }
+
+            var perTable = writes
+                .GroupBy(w => w.Table, StringComparer.OrdinalIgnoreCase)
+                .Select(g =>
+                {
+                    var merged = new PartitionSet();
+                    foreach (var w in g)
+                    {
+                        merged.Merge(w.Partitions);
+                    }
+
+                    return new TableWrite(g.Key, merged.IsGlobal ? null : merged.Values.ToArray());
+                })
+                .ToArray();
+            tracker.MarkWritten(perTable);
         }
 
         private void DiscardPending(DbContext context)
         {
             if (context != null)
             {
-                pendingTables.Remove(context);
+                pendingSaves.Remove(context);
             }
         }
 
@@ -196,6 +272,299 @@ namespace ITVComponents.EFRepo.Interceptors
         {
             var trackerType = typeof(IEntityWriteTracker<>).MakeGenericType(context.GetType());
             return (IEntityWriteTracker)services?.GetService(trackerType);
+        }
+
+        /// <summary>
+        /// Adds the partition(s) of one row to <paramref name="target"/>: the row's own partition column, or - for
+        /// an entity without one - the partition of every row a <see cref="WritePartitionSourceAttribute"/>
+        /// navigation points to. Whatever cannot be determined makes the write global; it is never guessed.
+        /// </summary>
+        /// <param name="entry">the written row</param>
+        /// <param name="original">true for the values before the save, false for the values after it</param>
+        /// <param name="target">the set to add to</param>
+        /// <param name="lookup">reads rows that are not in the change tracker</param>
+        private void ResolvePartitions(EntityEntry entry, bool original, PartitionSet target, PartitionLookup lookup)
+        {
+            try
+            {
+                var own = entry.Metadata.FindProperty(partitionProperty);
+                if (own != null)
+                {
+                    var property = entry.Property(partitionProperty);
+                    target.Add(original ? property.OriginalValue : property.CurrentValue);
+                    return;
+                }
+
+                var sources = partitionSources.GetOrAdd((entry.Metadata, partitionProperty), k => FindPartitionSources(k.Item1, k.Item2));
+                bool anySource = false;
+                foreach (var navigation in sources)
+                {
+                    var foreignKey = navigation.ForeignKey;
+                    var keyValues = foreignKey.Properties
+                        .Select(p => original ? entry.Property(p.Name).OriginalValue : entry.Property(p.Name).CurrentValue)
+                        .ToArray();
+                    if (keyValues.Any(k => k == null))
+                    {
+                        // an optional link that is not set - says nothing about the partition
+                        continue;
+                    }
+
+                    anySource = true;
+                    if (lookup.TryRead(navigation.TargetEntityType, foreignKey.PrincipalKey, keyValues, original, out var partition))
+                    {
+                        target.Add(partition);
+                    }
+                    else
+                    {
+                        target.SetGlobal();
+                    }
+                }
+
+                if (!anySource)
+                {
+                    target.SetGlobal();
+                }
+            }
+            catch (Exception ex)
+            {
+                // Never break the save over a notification detail - report the write as global instead, which
+                // reaches every receiver and is therefore never wrong, only more expensive.
+                LogEnvironment.LogEvent($"Could not determine the partition of a written {entry.Metadata.ClrType.Name} row; it is reported as a global write: {ex.OutlineException()}",
+                    LogSeverity.Warning);
+                target.SetGlobal();
+            }
+        }
+
+        /// <summary>
+        /// The reference navigations of an entity type that are marked as its partition source and lead to an
+        /// entity that has the partition property itself.
+        /// </summary>
+        private static INavigation[] FindPartitionSources(IEntityType entityType, string partitionProperty)
+        {
+            var result = new List<INavigation>();
+            foreach (var navigation in entityType.GetNavigations())
+            {
+                if (navigation.IsCollection || !navigation.IsOnDependent)
+                {
+                    continue;
+                }
+
+                var member = navigation.PropertyInfo;
+                if (member == null || member.GetCustomAttribute<WritePartitionSourceAttribute>(true) == null)
+                {
+                    continue;
+                }
+
+                if (navigation.TargetEntityType.FindProperty(partitionProperty) == null)
+                {
+                    LogEnvironment.LogEvent($"{entityType.ClrType.Name}.{navigation.Name} is marked as partition source, but {navigation.TargetEntityType.ClrType.Name} has no property '{partitionProperty}'. Writes of {entityType.ClrType.Name} are reported as global.",
+                        LogSeverity.Warning);
+                    continue;
+                }
+
+                result.Add(navigation);
+            }
+
+            return result.ToArray();
+        }
+
+        /// <summary>The collected writes of one save.</summary>
+        private sealed class PendingSave
+        {
+            public List<PendingWrite> Writes { get; } = new();
+        }
+
+        /// <summary>One written row.</summary>
+        private sealed class PendingWrite
+        {
+            public PendingWrite(string table, EntityEntry entry, EntityState state)
+            {
+                Table = table;
+                Entry = entry;
+                State = state;
+            }
+
+            public string Table { get; }
+
+            public EntityEntry Entry { get; }
+
+            public EntityState State { get; }
+
+            public PartitionSet Partitions { get; } = new();
+        }
+
+        /// <summary>A set of partitions that turns global as soon as one global value enters it.</summary>
+        private sealed class PartitionSet
+        {
+            public HashSet<object> Values { get; } = new();
+
+            public bool IsGlobal { get; private set; }
+
+            public void Add(object partition)
+            {
+                if (partition == null)
+                {
+                    SetGlobal();
+                }
+                else if (!IsGlobal)
+                {
+                    Values.Add(partition);
+                }
+            }
+
+            public void SetGlobal()
+            {
+                IsGlobal = true;
+                Values.Clear();
+            }
+
+            public void Merge(PartitionSet other)
+            {
+                if (other.IsGlobal)
+                {
+                    SetGlobal();
+                    return;
+                }
+
+                // A row without any partition information never reached Add - treat it as global.
+                if (other.Values.Count == 0)
+                {
+                    SetGlobal();
+                    return;
+                }
+
+                foreach (var value in other.Values)
+                {
+                    Add(value);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Reads the partition of a referenced row: from the change tracker of the writing context when the row is
+        /// tracked there, otherwise from a separate, short-lived instance of the same context type. The writing
+        /// context itself must not be queried here - it is in the middle of its own save, and a query on it would
+        /// be a second operation on the same instance.
+        /// </summary>
+        private sealed class PartitionLookup : IDisposable
+        {
+            private readonly EntityWriteTrackerInterceptor owner;
+            private readonly DbContext writer;
+            private readonly Dictionary<string, object> found = new(StringComparer.Ordinal);
+            private EntityEntry[] tracked;
+            private DbContext reader;
+            private bool readerFailed;
+
+            public PartitionLookup(EntityWriteTrackerInterceptor owner, DbContext writer)
+            {
+                this.owner = owner;
+                this.writer = writer;
+            }
+
+            public bool TryRead(IEntityType principalType, IKey principalKey, object[] keyValues, bool original, out object partition)
+            {
+                var cacheKey = $"{principalType.Name}|{original}|{string.Join("|", keyValues)}";
+                if (found.TryGetValue(cacheKey, out partition))
+                {
+                    return true;
+                }
+
+                if (TryReadTracked(principalType, principalKey, keyValues, original, out partition)
+                    || TryReadStored(principalType, principalKey, keyValues, out partition))
+                {
+                    found[cacheKey] = partition;
+                    return true;
+                }
+
+                return false;
+            }
+
+            private bool TryReadTracked(IEntityType principalType, IKey principalKey, object[] keyValues, bool original, out object partition)
+            {
+                tracked ??= writer.ChangeTracker.Entries().ToArray();
+                foreach (var candidate in tracked)
+                {
+                    if (!principalType.ClrType.IsAssignableFrom(candidate.Metadata.ClrType))
+                    {
+                        continue;
+                    }
+
+                    bool match = true;
+                    for (int i = 0; i < principalKey.Properties.Count && match; i++)
+                    {
+                        var property = candidate.Property(principalKey.Properties[i].Name);
+                        var value = original ? property.OriginalValue : property.CurrentValue;
+                        match = Equals(value, keyValues[i]);
+                    }
+
+                    if (match)
+                    {
+                        var partitionValue = candidate.Property(owner.partitionProperty);
+                        partition = original ? partitionValue.OriginalValue : partitionValue.CurrentValue;
+                        return true;
+                    }
+                }
+
+                partition = null;
+                return false;
+            }
+
+            private bool TryReadStored(IEntityType principalType, IKey principalKey, object[] keyValues, out object partition)
+            {
+                partition = null;
+                if (!principalKey.IsPrimaryKey())
+                {
+                    return false;
+                }
+
+                var context = Reader();
+                if (context == null)
+                {
+                    return false;
+                }
+
+                var row = context.Find(principalType.ClrType, keyValues);
+                if (row == null)
+                {
+                    return false;
+                }
+
+                partition = context.Entry(row).Property(owner.partitionProperty).CurrentValue;
+                return true;
+            }
+
+            private DbContext Reader()
+            {
+                if (reader != null || readerFailed)
+                {
+                    return reader;
+                }
+
+                var contextType = writer.GetType();
+                try
+                {
+                    var options = writer.GetService<IDbContextOptions>();
+                    reader = owner.services != null
+                        ? (DbContext)ActivatorUtilities.CreateInstance(owner.services, contextType, options)
+                        : (DbContext)Activator.CreateInstance(contextType, options);
+                }
+                catch (Exception ex)
+                {
+                    readerFailed = true;
+                    if (lookupContextFailures.TryAdd(contextType, 0))
+                    {
+                        LogEnvironment.LogEvent($"Could not create a lookup instance of {contextType.Name} to read the partition of referenced rows; such writes are reported as global. Logged once per context type: {ex.OutlineException()}",
+                            LogSeverity.Warning);
+                    }
+                }
+
+                return reader;
+            }
+
+            public void Dispose()
+            {
+                reader?.Dispose();
+            }
         }
     }
 }

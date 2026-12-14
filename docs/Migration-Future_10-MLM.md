@@ -5942,10 +5942,10 @@ Geldentscheidung**: wer die Gebühren des Anbieters bezahlt und wer eine Rückbu
 stillschweigend aus dem Kontotyp; v2 verlangt die Angabe. Die Vorgaben (`stripe`) entsprechen dem, was ein
 Express-Konto bisher tat. Mit `application` landet beides auf der **Plattform**.
 
-> **`DashboardType = "express"` und `LossesCollector = "stripe"` vertragen sich derzeit NICHT miteinander** —
-> jede Einstellung für sich schon, die Kombination nur auf einer Vorschau-Version. Warum das kein Schalter
-> ist und welche zwei Auswege es gibt, steht in 64.7. Das Toolkit lehnt die Kombination ab, bevor der Aufruf
-> rausgeht.
+> **Wer die Preise macht, haftet auch:** `FeesCollector = "stripe"` verlangt `LossesCollector = "stripe"`. Die
+> umgekehrte Kombination (Anbieter-Gebühren, Plattform-Haftung) lehnt das Toolkit ab, bevor der Aufruf rausgeht.
+> `DashboardType = "express"` mit `LossesCollector = "stripe"` geht ab `5.0.0-PRE302` (§152, `Stripe.net 53.2.1`,
+> `2026-11-18.endive`); bis dahin war es gesperrt, siehe 64.7.
 
 `ConnectV2WebhookSecret` ist das Geheimnis des v2-Ereignisziels — siehe 64.6. Ohne das Ziel merkt der
 lokale Spiegel nicht mehr, wenn Stripe einem Laden die Zahlungsfähigkeit entzieht.
@@ -6034,7 +6034,11 @@ v2.core.account[identity].updated
 Die übrigen v2-Arten (Personen, künftige Anforderungen, Ereignisziel-Pings) darf das Ziel ruhig mitschicken:
 was dieses Toolkit nicht auswertet, wird protokolliert und verworfen, nicht als Fehler behandelt.
 
-### 64.7 Express **und** Haftung beim Anbieter: geht derzeit nicht — und warum das kein Schalter ist
+### 64.7 Express **und** Haftung beim Anbieter: ging bis §152 nicht — und warum es kein Schalter war
+
+> **Überholt durch §152.** Ab `5.0.0-PRE302` (`Stripe.net 53.2.1`, `2026-11-18.endive`) bedient Stripe Express mit Haftung beim
+> Anbieter allgemein, und das Toolkit lässt es zu. Der Rest dieses Abschnitts beschreibt den Stand davor; er
+> bleibt stehen, weil er erklärt, warum Installationen aus dieser Zeit `full`-Konten haben.
 
 Zwei Einstellungen aus 64.3 vertragen sich zurzeit nicht miteinander:
 
@@ -6055,6 +6059,7 @@ keinen Setter, `RequestOptions.StripeVersion` ist `internal`, und weder `StripeC
 | `Stripe.net 52.4.x` (stabil) | `2026-08-26.dahlia` |
 | `Stripe.net 52.5.0-beta.1` | `2026-08-26.preview` |
 | `Stripe.net 53.1.0` (stabil, seit 2026-11-04 im Toolkit) | `2026-10-28.endive` |
+| `Stripe.net 53.2.1` (stabil, ab `5.0.0-PRE302`, §152) | `2026-11-18.endive` |
 
 Dasselbe Datum, zwei Kanäle. Auch die Endive-Linie (`2026-09-30`, `2026-10-28`) führt die Kombination
 nur im Vorschau-Kanal; die Sperre bleibt also nötig.
@@ -11634,3 +11639,178 @@ Anbieter-Aufruf ab, Config-Rundlauf, älterer Export ohne `Requires`).
 - Der Host muss nichts tun. Nur Werte, die mit `:-->` oder `$-->` beginnen, ändern ihre Bedeutung.
 
 **Tests:** `AuthenticationWebPartRefResolveTests`.
+
+## 152. Stripe Connect: Express mit Haftung beim Anbieter geht jetzt (`5.0.0-PRE302`) — **kein Schema-Change; Paket-Update, Prüfung gelockert**
+
+Ab `5.0.0-PRE302` steht `Stripe.net` auf **53.2.1** und spricht damit `2026-11-18.endive`. In dieser Version hat Stripe Express-Konten mit
+Haftung beim Anbieter aus der Vorschau in die stabile API übernommen
+([Changelog](https://docs.stripe.com/changelog/endive/2026-11-18/express-accounts-v2-stripe-owned-pricing-negative-balance-liability)).
+Die Sperre aus 64.7 entfällt.
+
+**Was das Toolkit jetzt prüft:** nicht mehr das Dashboard, sondern nur noch die Verantwortlichkeiten. Wer die Preise
+macht, haftet auch:
+
+| `FeesCollector` | `LossesCollector` | |
+|---|---|---|
+| `stripe` | `stripe` | geht (auch mit `express`) — die Vorgabe |
+| `application` | `stripe` | geht (auch mit `express`) |
+| `application` | `application` | geht |
+| `stripe` | `application` | **abgelehnt**, Code `Payments_Error_UnsupportedAccountConfiguration`, bevor der Aufruf rausgeht |
+
+Die Werte werden getrimmt und klein geschrieben, genau so geprüft, wie sie zu Stripe gehen. Die Haftung beim Anbieter
+gilt nur für **Direct Charges** — die einzige Art, die das Toolkit umsetzt. Mit Haftung beim Anbieter sind im
+Express-Dashboard „Zahlungen ansehen, Rückerstattungen, Streitfälle, Aufladen" Pflicht und lassen sich nicht abschalten.
+
+**Bestehende Konten bleiben, wie sie sind.** Dashboard-Typ und Verantwortlichkeiten werden bei der Anlage festgelegt
+und lassen sich nicht ändern. Wer die Einstellungen von `full` auf `express` umstellt, bekommt Express nur für **neue**
+Konten. Ein Mischbestand aus `full` und `express` ist damit normal. Das Toolkit liest den Typ deshalb überall vom Konto
+(`TenantPaymentAccount.DashboardType`), nicht aus den Einstellungen: der Dashboard-Link funktioniert für die
+Express-Konten und liefert für die `full`-Konten weiter `null`.
+
+**Webhooks:** keine Umstellung. `53.1.0` und `53.2.1` liegen beide auf der Linie `endive`, und nach 64.9 zählt nur die
+Linie, nicht das Datum. Die bestehenden Endpunkte (`?version=endive`) laufen weiter.
+
+**Vor dem Umstellen in der Sandbox prüfen:** Stripes API-Referenz zu `POST /v2/core/accounts` nennt in ihrer
+Fehlertabelle noch `account_controller_express_dash_without_application_losses_or_fees` („express verlangt
+application/application"). Das ist vermutlich ein Überbleibsel älterer Versionen, aber nicht getestet. Einmal ein
+Konto mit `express` + `stripe`/`stripe` (Land CH) und eines mit `express` + `application`/`stripe` anlegen und den
+Dashboard-Link aufrufen. Kommt `account_controller_unsupported_configuration_private_preview` oder
+`account_creation_losses_collector_unavailable`, fehlt der Plattform eine Freischaltung bei Stripe.
+
+**Weitere Änderungen aus 53.2.x**, für Hosts mit eigenem Stripe-Code: `PaymentLinkPaymentIntentDataOptions.CaptureMethod`
+ist jetzt leerbar, `BaseOptions.Expand` ist als nullable annotiert. Platform-Ereignisse ohne `Context` werden ohne
+`Stripe-Account` nachgeladen. Das Toolkit selbst ist davon nicht betroffen.
+
+**Tests:** `ConnectResponsibilitiesTests`.
+
+## 153. Navigationszähler unter Blazor + mandantenbezogene Änderungsmeldungen — **kein Schema-Change; additiv, zwei Verhaltensänderungen**
+
+Unter Blazor zeigte das Menü bisher keine Zahlen: Die `counter4…`-Abfragen liefen nur in der MVC-Variante
+(Notifications.js). Jetzt füllt das Toolkit die Zahl auch unter Blazor und hält sie aktuell. Dafür gibt es eine neue,
+**mandantenbezogene** Schiene für Änderungsmeldungen. Die bisherigen globalen Meldungen bleiben unverändert.
+
+### 153.1 Die Zahl am Menüeintrag
+
+- **Abfrage:** Eine Diagnose-Abfrage namens `counter4` + Modul-Url, wobei `/` zu `_` wird (`/Calendar/Bookings` →
+  `counter4_Calendar_Bookings`, siehe `DbNavigationBuilder.CounterQueryNameFor`). Das ist dieselbe Namensregel wie
+  unter MVC, eine bestehende Abfrage gilt also für beide Oberflächen.
+- **Wert:** Die **erste Zeile** wird als Text zur Zahl. Gibt es keine Zeile, steht keine Zahl. Schlägt die Abfrage
+  fehl, steht ebenfalls keine Zahl, und der Fehler landet als Error im Log.
+- **Berechtigung:** Gezählt wird nur, wenn der Benutzer die Berechtigung der Abfrage hat.
+- **Eltern:** `"..."`, solange ein nicht aktives Kind eine Zahl hat. Das `"..."` verschwindet wieder, wenn keines
+  mehr eine hat (`NavigationMenu.CounterIsAggregate`). Die eigene Zahl eines Eintrags wird nie überschrieben.
+- **Zeichnen:** Das Toolkit **setzt** `NavigationMenu.CounterVal` nur. Ob und wie die Zahl erscheint, entscheidet die
+  Menü-Komponente des Hosts.
+- **Datenquelle:** Läuft die Abfrage gegen einen eigenen Kontext, sollte dessen Diagnose-Fabrik pro Abfrage eine
+  eigene Instanz liefern (`ScopedDataSource`). Das Nachzählen (153.3) kommt sonst von einem fremden Thread in den
+  Kontext der Verbindung.
+
+### 153.2 Mandanten-Schiene im Änderungssignal
+
+Der `EntityWriteTrackerInterceptor` meldet jetzt pro Tabelle auch die **Mandanten** der geschriebenen Zeilen:
+
+- **Eigene Spalte `TenantId`:** Beim Ändern und Löschen zählt der alte Wert, beim Anlegen und Ändern der neue.
+  `null` bedeutet global.
+- **Ohne eigene Spalte:** Der Mandant kommt über Navigationen, die mit **`[WritePartitionSource]`**
+  (ITVComponents.EFRepo.DataAnnotations) markiert sind. Dabei gilt zuerst ein bereits geladenes Gegenstück. Sonst
+  liest eine eigene, frische Kontext-Instanz nach; der schreibende Kontext wird nie abgefragt. An den Verknüpfungen
+  des Sicherheitskontexts ist das bereits gesetzt (UserRole, RoleRole, GRoleLRole, SharedAsset-Filter, ClientApp-Zugriffe,
+  WebPluginGenericParameter).
+- **Nicht auflösbar:** Die Meldung gilt global. Lieber einmal zu viel benachrichtigen als eine veraltete Zahl.
+
+`IEntityChangeSignal` (und `IEntityChangeSignal<TContext>`) hat dafür neu `TenantChanged` (Topic + Mandanten-Ids,
+mit demselben Sammelfenster wie `Changed`) und `SupportsTenantChanges`.
+
+**Vererbung nach unten:** Bestimmte Topics gelten auch für die Kinder eines Mandanten. Ändert sich die Navigation
+im Elternmandanten, betrifft das auch seine Kinder. Welche Topics das sind, legt
+`EntitySignalOptions.InheritsDownwards(...)` fest. Vorgabe am Sicherheitskontext: `Security`, `Navigation` und
+`PluginConfiguration`. Der Empfänger prüft dafür seine eigenen Vorfahren. Den Mandantenbaum hält der Singleton
+`ITenantHierarchy`; er lädt sich nach jeder `Security`-Änderung neu.
+
+> **Verhaltensänderung 1:** Der Interceptor meldet nur noch Einträge im Zustand **Added/Modified/Deleted**. Bisher
+> meldete er auch unveränderte, mitgeladene Einträge. Die Folge: weniger überflüssiges Neurendern.
+>
+> **Verhaltensänderung 2:** `EntityChangeRefresher`, `ContextEntityChangeRefresher` und `SecureView` hören jetzt
+> standardmäßig auf die Mandanten-Schiene (`TenantScoped="true"`). Eine Rollenzuweisung in Mandant X rendert also
+> nur noch die Circuits von X und seinen Kindern neu, nicht mehr alle. Mit `TenantScoped="false"` gilt das alte
+> Verhalten. Ohne mandantenfähigen Tracker fallen sie von selbst auf die globale Schiene zurück.
+
+### 153.3 „Die Daten hinter Modul X haben sich geändert"
+
+Neu im Kern (`ITVComponents.WebCoreToolkit.Navigation.ModuleData`) ist der Verteiler `IModuleDataNotifier`.
+`UseNavigator()` registriert ihn mit. Melden:
+
+```csharp
+services.NotifyModuleDataChanged("/Calendar/Bookings", tenantName,
+    requiredPermissions: new[] { "Bookings.View" }, listName: "bookings", escalateUpwards: false);
+```
+
+- **`escalateUpwards`** (Vorgabe `false`): Mit `true` werden auch die **Vorfahren** des Mandanten benachrichtigt. Das
+  braucht ein Elternmandant, der die Daten seiner Kinder mitzählt. Der Absender kennt seinen Mandanten, also ist der
+  Weg nach oben günstig, und niemand muss nach unten horchen. Modul-Daten **vererben nicht nach unten**.
+- **Ohne Aufruf an jeder Schreibstelle:**
+
+  ```csharp
+  services.AddNavigationCounterRefresh<MyContext>("Bookings", new[] { "/Calendar/Bookings" }, escalateUpwards: true);
+  ```
+
+  Das zählt bei jedem Schreiben ins Topic `Bookings` neu (Topic wie üblich über `EntitySignalOptions<MyContext>`
+  zuordnen). Voraussetzung ist, dass `MyContext` den `EntityWriteTrackerInterceptor` hat. Damit nur der betroffene
+  Mandant nachzählt, brauchen die Entitäten eine `TenantId` oder `[WritePartitionSource]`; sonst zählen alle Mandanten.
+
+**Blazor-Empfänger** (`ITVComponents.WebCoreToolkit.Blazor.SharedComponents`):
+
+```razor
+<NavigationCounterRefresher>
+    @* das Menü des Hosts *@
+</NavigationCounterRefresher>
+
+<ModuleDataWatcher Url="/Calendar/Bookings" ListName="bookings" OnChanged="ReloadAsync" />
+```
+
+- `NavigationCounterRefresher` führt nur die Zählabfrage des betroffenen Moduls neu aus
+  (`INavigator.RefreshCounters`). Das Menü wird dabei nicht neu aufgebaut. Gezeichnet wird nur, wenn sich eine Zahl
+  geändert hat.
+- `ModuleDataWatcher` ist das Gegenstück zu `ListUpdate4<listName>`. Er reagiert nur, wenn der Benutzer die
+  `requiredPermissions` der Meldung hat.
+- Beide sammeln pro Circuit Meldungen über `DebounceMilliseconds` (Vorgabe 500) und reagieren dann einmal.
+- `INavigator` hat dafür neu `RefreshCounters`, `HasCounter` und `CountersChanged`. Das sind Standard-Implementierungen,
+  eigene Implementierungen brechen also nicht. Ein eigener `INavigationBuilder` kann `INavigationCounterSource`
+  implementieren, damit nachgezählt werden kann.
+
+**MVC-Brücke** (TelerikUi.AdminViews, aktiv mit `NetUi:RegisterHub`), in beide Richtungen:
+
+- `NotifyDataChangeAsync(...)` meldet zusätzlich an die Blazor-Empfänger.
+- Meldungen von der Blazor-Seite gehen als Topic `ModuleData` an den `GlobalNotificationHub`, einmal pro Mandant.
+  Eine globale Meldung wird als Broadcast gesendet.
+- Was über MVC hereinkam, wird nicht zurückgespiegelt (`ModuleDataChange.Origin`).
+
+### 153.4 Mehrere Instanzen (Load Balancer)
+
+Ohne weiteres Zutun wirken Änderungssignal und Modul-Meldungen nur **innerhalb eines Prozesses**. Läuft die
+Anwendung auf mehreren Knoten, verbindet sie ein Transport, den der **Host** liefert: Redis Pub/Sub, Service Bus,
+Postgres `NOTIFY` oder Ähnliches. Das Toolkit bringt bewusst keine Abhängigkeit darauf mit.
+
+```csharp
+services.AddSingleton<IChangeBackplane, MyRedisBackplane>();   // ITVComponents.WebCoreToolkit.Backplane
+services.UseEntityWriteBackplane<MySecurityContext>();          // je Kontext, dessen Schreibvorgänge zählen
+services.AddModuleDataBackplane();                              // NotifyModuleDataChanged über alle Knoten
+```
+
+- **`IChangeBackplane`** braucht drei Mitglieder: `Publish(channel, text)`, `Subscribe(channel)` und das Ereignis
+  `Received(channel, text)`. Mehr muss der Transport nicht können. Liefert er die eigenen Nachrichten zurück, ist
+  das in Ordnung, denn jede Nachricht trägt die Knoten-Kennung (`BackplaneNode`) und eigene werden verworfen.
+  `Publish` läuft direkt nach dem Speichern, darf also nicht lange auf das Netz warten.
+- **`UseEntityWriteBackplane<TContext>`** schickt die Schreibvorgänge des Kontexts mit ihren Mandanten an die
+  anderen Knoten. Dort werden sie in den lokalen Tracker eingespielt, als wäre lokal geschrieben worden. Damit
+  werden auch Puffer, Menü, Berechtigungs-Caches und Neurendern knotenübergreifend ungültig, also nicht nur die
+  Zähler. Wiedereingespieltes wird nicht zurückgeschickt. Mindestens für den **Sicherheitskontext** einschalten.
+- **`AddModuleDataBackplane`** ersetzt den lokalen Verteiler. Was von einem anderen Knoten kommt, ist mit
+  `ModuleDataChange.IsRemote` markiert und wird nicht weitergereicht.
+- **MVC-Hub:** `NetUi:HubHasBackplane` sagt, ob der SignalR-Hub selbst skaliert ist (Redis-Backplane, Azure SignalR).
+  - **Aus** (Vorgabe, sticky sessions): Jeder Knoten bedient die Browser, die an ihm hängen. Meldungen anderer
+    Knoten gehen deshalb auch an den eigenen Hub.
+  - **An:** Nur der Knoten, auf dem die Meldung entstand, sendet an den Hub. Sonst kämen die Meldungen im Browser
+    mehrfach an.
+- Die Zustellung ist „best effort“. Geht eine Nachricht verloren, bleibt ein Wert bis zur nächsten Änderung veraltet,
+  oder bis die Lebensdauer der Puffer abläuft. Kaputt geht dabei nichts.

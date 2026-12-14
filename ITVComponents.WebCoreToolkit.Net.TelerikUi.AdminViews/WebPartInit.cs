@@ -11,6 +11,7 @@ using ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Options
 using ITVComponents.WebCoreToolkit.Net.Extensions;
 using ITVComponents.WebCoreToolkit.Net.TelerikUi.AdminViews.Extensions;
 using ITVComponents.WebCoreToolkit.Net.TelerikUi.AdminViews.Helpers;
+using ITVComponents.WebCoreToolkit.Navigation.ModuleData;
 using ITVComponents.WebCoreToolkit.Net.TelerikUi.AdminViews.Hubs;
 using ITVComponents.WebCoreToolkit.Net.TelerikUi.AdminViews.OpenApi;
 using ITVComponents.WebCoreToolkit.Net.TelerikUi.AdminViews.Options;
@@ -56,6 +57,13 @@ namespace ITVComponents.WebCoreToolkit.Net.TelerikUi.AdminViews
             //-- core (NetUi) services
             if (options != null)
             {
+                if (options.RegisterHub)
+                {
+                    // Blazor-side module data changes (menu numbers, lists) also reach the MVC browsers.
+                    services.AddModuleDataNotifications();
+                    services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp => ActivatorUtilities.CreateInstance<ModuleDataHubBridge>(sp, options.HubHasBackplane));
+                }
+
                 if (options.UseValidationAdapters)
                 {
                     services.UseValidationAdapters();

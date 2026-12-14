@@ -1,7 +1,9 @@
+using ITVComponents.WebCoreToolkit.Backplane;
 using ITVComponents.WebCoreToolkit.Caching;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
 {
@@ -61,6 +63,24 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
         public static IServiceCollection AddEntityChangeSignal(this IServiceCollection services)
         {
             services.TryAddSingleton(typeof(IEntityChangeSignal<>), typeof(EntityChangeSignal<>));
+            return services;
+        }
+
+        /// <summary>
+        /// Carries the writes of <typeparamref name="TContext"/> to the other instances of the application over the
+        /// host's <see cref="IChangeBackplane"/> (a singleton the host registers), and replays theirs here. Needed
+        /// once an application runs on several nodes: without it, every buffer, the menu and every change-driven
+        /// re-render only see the writes of their own node. Call it once per context whose writes matter - at least
+        /// for the security context; the context needs the entity write tracker.
+        /// </summary>
+        /// <typeparam name="TContext">the context whose writes travel</typeparam>
+        /// <param name="services">the services-collection to register in</param>
+        /// <returns>the same services-collection</returns>
+        public static IServiceCollection UseEntityWriteBackplane<TContext>(this IServiceCollection services)
+            where TContext : DbContext
+        {
+            services.TryAddSingleton<BackplaneNode>();
+            services.AddSingleton<IHostedService, EntityWriteBackplaneBridge<TContext>>();
             return services;
         }
     }

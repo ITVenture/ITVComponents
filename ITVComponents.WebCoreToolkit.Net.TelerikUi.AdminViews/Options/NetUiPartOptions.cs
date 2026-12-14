@@ -31,5 +31,13 @@
 
         public bool UseViewComponentView { get; set; }
         public bool RegisterHub { get; set; }
+
+        /// <summary>
+        /// Set when the SignalR hub itself is scaled out (Redis backplane, Azure SignalR): then the instance where a
+        /// module data change arose reaches every browser alone, and changes arriving from other instances over
+        /// the change backplane are not sent to the hub a second time. Leave it off with sticky sessions and no
+        /// SignalR backplane - then every instance serves the browsers connected to it.
+        /// </summary>
+        public bool HubHasBackplane { get; set; }
     }
 }

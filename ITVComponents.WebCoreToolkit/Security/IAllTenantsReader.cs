@@ -33,5 +33,7 @@ namespace ITVComponents.WebCoreToolkit.Security
     /// <summary>Minimale, UI-neutrale Kennung eines Tenants: technischer Schluessel und eindeutiger Name.</summary>
     /// <param name="TenantId">Der Primaerschluessel des Tenants.</param>
     /// <param name="TenantName">Der eindeutige technische Name (dient als fixierter Scope).</param>
-    public readonly record struct TenantIdentity(int TenantId, string TenantName);
+    /// <param name="ParentTenantId">Der Eltern-Tenant in einem hierarchischen Modell; null fuer einen Wurzel-Tenant
+    /// und im flachen Modell.</param>
+    public readonly record struct TenantIdentity(int TenantId, string TenantName, int? ParentTenantId = null);
 }

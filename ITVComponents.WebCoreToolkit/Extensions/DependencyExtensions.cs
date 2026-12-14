@@ -15,6 +15,7 @@ using ITVComponents.WebCoreToolkit.ExternalServiceConnect.Impl;
 using ITVComponents.WebCoreToolkit.Globalization;
 using ITVComponents.WebCoreToolkit.Localization;
 using ITVComponents.WebCoreToolkit.Navigation;
+using ITVComponents.WebCoreToolkit.Navigation.ModuleData;
 using ITVComponents.WebCoreToolkit.Options;
 using ITVComponents.WebCoreToolkit.Routing;
 using ITVComponents.WebCoreToolkit.Routing.Impl;
@@ -317,7 +318,21 @@ namespace ITVComponents.WebCoreToolkit.Extensions
         public static IServiceCollection UseNavigator(this IServiceCollection services)
         {
             return services.UseAppLinks()
+                .AddModuleDataNotifications()
                 .AddScoped<INavigator, Navigator>();
+        }
+
+        /// <summary>
+        /// Registers the buffered tenant tree (<see cref="ITenantHierarchy"/>) that routes tenant-scoped change
+        /// notifications. Reads the tenants through <see cref="IAllTenantsReader"/>. <c>TryAdd</c>: several
+        /// registrations that need it may call this.
+        /// </summary>
+        /// <param name="services">the service collection to register into</param>
+        /// <returns>the servicesCollection that was passed as parameter</returns>
+        public static IServiceCollection AddTenantHierarchy(this IServiceCollection services)
+        {
+            services.TryAddSingleton<ITenantHierarchy, ITVComponents.WebCoreToolkit.Security.Impl.TenantHierarchy>();
+            return services;
         }
 
         /// <summary>

@@ -5,6 +5,7 @@ using ITVComponents.WebCoreToolkit.Security;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
 {
@@ -18,7 +19,8 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
     /// <typeparam name="TContext">the DbContext whose changes to watch</typeparam>
     public class ContextEntityChangeRefresher<TContext> : ComponentBase, IDisposable
     {
-        private IEntityChangeSignal<TContext>? signal;
+        private EntityChangeSubscription? subscription;
+        private ILogger? logger;
         private IPermissionScope? permissionScope;
         private bool disposed;
 
@@ -30,6 +32,12 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <summary>When true, the permission-scope is re-resolved before re-rendering.</summary>
         [Parameter] public bool RefreshPermissionScope { get; set; } = true;
 
+        /// <summary>
+        /// When true (default), only changes that concern this circuit's tenant cause a refresh (see
+        /// <see cref="EntityChangeRefresher.TenantScoped"/>). Set to false to react to the topic in every tenant.
+        /// </summary>
+        [Parameter] public bool TenantScoped { get; set; } = true;
+
         /// <summary>Invoked on the renderer's sync-context after a relevant change, before the re-render.</summary>
         [Parameter] public EventCallback OnChanged { get; set; }
 
@@ -39,17 +47,19 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <inheritdoc />
         protected override void OnInitialized()
         {
-            signal = Services.GetService<IEntityChangeSignal<TContext>>();
+            var signal = Services.GetService<IEntityChangeSignal<TContext>>();
             permissionScope = Services.GetService<IPermissionScope>();
+            logger = Services.GetService<ILogger<ContextEntityChangeRefresher<TContext>>>();
             if (signal != null)
             {
-                signal.Changed += OnSignalChanged;
+                subscription = new EntityChangeSubscription(signal, TenantScoped, () => Watch, permissionScope,
+                    Services.GetService<ITenantHierarchy>(), OnSignalChanged);
             }
         }
 
-        private void OnSignalChanged(string topic)
+        private void OnSignalChanged(Func<bool> concernsMe)
         {
-            if (disposed || !string.Equals(topic, Watch, StringComparison.OrdinalIgnoreCase))
+            if (disposed)
             {
                 return;
             }
@@ -67,6 +77,11 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
 
                 try
                 {
+                    if (!concernsMe())
+                    {
+                        return;
+                    }
+
                     if (RefreshPermissionScope)
                     {
                         permissionScope?.Refresh();
@@ -78,9 +93,10 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
                         StateHasChanged();
                     }
                 }
-                catch (ObjectDisposedException)
+                catch (ObjectDisposedException ex)
                 {
-                    // circuit/scope torn down underneath us — nothing left to refresh.
+                    // circuit/scope torn down underneath us - nothing left to refresh, but say so.
+                    logger?.LogDebug(ex, "Skipped the refresh for topic {Topic}: the circuit was torn down.", Watch);
                 }
             });
         }
@@ -98,10 +114,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         public void Dispose()
         {
             disposed = true;
-            if (signal != null)
-            {
-                signal.Changed -= OnSignalChanged;
-            }
+            subscription?.Dispose();
         }
     }
 }

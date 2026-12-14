@@ -1,4 +1,5 @@
 using ITVComponents.EFRepo.Helpers;
+using ITVComponents.Helpers;
 using ITVComponents.Logging;
 using ITVComponents.WebCoreToolkit.Caching;
 using ITVComponents.WebCoreToolkit.Configuration;
@@ -81,10 +82,25 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
             map = new Lazy<TableTopicMap>(BuildMap, isThreadSafe: true);
             debounce = new Lazy<EntitySignalDebounceSettings>(LoadDebounceSettings, isThreadSafe: true);
             tracker.TablesWritten += OnTablesWritten;
+            tracker.PartitionedTablesWritten += OnPartitionedTablesWritten;
         }
 
         /// <inheritdoc />
         public event Action<string> Changed;
+
+        /// <inheritdoc />
+        public event Action<TenantChange> TenantChanged;
+
+        /// <inheritdoc />
+        public bool SupportsTenantChanges => tracker.SupportsPartitions;
+
+        /// <summary>
+        /// The topics whose tenant-scoped collecting window is running, with the tenants gathered so far. Same idea
+        /// as <see cref="collecting"/>, but the entry carries the tenants, because a window that reports a topic
+        /// once must report the union of everything that fell into it.
+        /// </summary>
+        private readonly ConcurrentDictionary<string, TenantAccumulator> tenantCollecting =
+            new(StringComparer.OrdinalIgnoreCase);
 
         /// <inheritdoc />
         public DateTime GetLastChange(string topic)
@@ -393,6 +409,195 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Caching
             }
 
             return settings;
+        }
+
+        private void OnPartitionedTablesWritten(IReadOnlyCollection<TableWrite> writes)
+        {
+            if (TenantChanged == null)
+            {
+                return;
+            }
+
+            Dictionary<string, TenantAccumulator> perTopic;
+            try
+            {
+                perTopic = new Dictionary<string, TenantAccumulator>(StringComparer.OrdinalIgnoreCase);
+                foreach (var write in writes)
+                {
+                    if (!map.Value.TopicsForTable.TryGetValue(write.Table, out var topics))
+                    {
+                        continue;
+                    }
+
+                    foreach (var topic in topics)
+                    {
+                        if (!perTopic.TryGetValue(topic, out var accumulator))
+                        {
+                            perTopic[topic] = accumulator = new TenantAccumulator();
+                        }
+
+                        accumulator.Add(write);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // never break the originating SaveChanges because of a refresh-dispatch failure
+                LogEnvironment.LogEvent(
+                    $"EntityChangeSignal failed to map a tenant-scoped change for tables '{string.Join(",", writes.Select(w => w.Table))}': {ex.OutlineException()}",
+                    LogSeverity.Error);
+                return;
+            }
+
+            foreach (var topic in perTopic)
+            {
+                RaiseTenant(topic.Key, topic.Value);
+            }
+        }
+
+        /// <summary>
+        /// Reports a tenant-scoped change of a topic - immediately or collected, with the same windows as
+        /// <see cref="Raise"/>. A change that falls into a running window adds its tenants to it.
+        /// </summary>
+        private void RaiseTenant(string topic, TenantAccumulator change)
+        {
+            TimeSpan window = TimeSpan.Zero;
+            try
+            {
+                window = CurrentDebounce().WindowFor(topic);
+            }
+            catch (Exception ex)
+            {
+                LogEnvironment.LogEvent(
+                    $"EntityChangeSignal could not determine the debounce window for topic '{topic}' - " +
+                    $"raising immediately: {ex.OutlineException()}", LogSeverity.Report);
+            }
+
+            if (window <= TimeSpan.Zero)
+            {
+                var immediate = change.Close();
+                ThreadPool.QueueUserWorkItem(_ => DispatchTenant(topic, immediate));
+                return;
+            }
+
+            while (true)
+            {
+                if (tenantCollecting.TryAdd(topic, change))
+                {
+                    _ = Task.Delay(window).ContinueWith(elapsed =>
+                    {
+                        // Erst freigeben, dann schliessen: was danach kommt, eroeffnet ein neues Fenster.
+                        tenantCollecting.TryRemove(topic, out var collected);
+                        DispatchTenant(topic, (collected ?? change).Close());
+                    }, TaskScheduler.Default);
+                    return;
+                }
+
+                // A window is running - join it, unless it closed in the meantime; then open a new one.
+                if (tenantCollecting.TryGetValue(topic, out var running) && running.TryMerge(change))
+                {
+                    return;
+                }
+            }
+        }
+
+        private void DispatchTenant(string topic, IReadOnlyCollection<int> tenantIds)
+        {
+            var handler = TenantChanged;
+            if (handler == null)
+            {
+                return;
+            }
+
+            var change = new TenantChange(topic, tenantIds, options.IsInheritedDownwards(topic));
+            foreach (var subscriber in handler.GetInvocationList())
+            {
+                try
+                {
+                    ((Action<TenantChange>)subscriber)(change);
+                }
+                catch (Exception ex)
+                {
+                    LogEnvironment.LogEvent(
+                        $"EntityChangeSignal subscriber failed for the tenant-scoped change of topic '{topic}': {ex.OutlineException()}",
+                        LogSeverity.Error);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The tenants gathered for one topic: a set of ids that turns global as soon as one global write (or one
+        /// partition that is not a tenant id) enters it.
+        /// </summary>
+        private sealed class TenantAccumulator
+        {
+            private readonly HashSet<int> tenants = new();
+            private bool global;
+            private bool closed;
+
+            public void Add(TableWrite write)
+            {
+                lock (tenants)
+                {
+                    if (write.IsGlobal)
+                    {
+                        global = true;
+                        return;
+                    }
+
+                    foreach (var partition in write.Partitions)
+                    {
+                        if (partition is int id)
+                        {
+                            tenants.Add(id);
+                        }
+                        else if (partition is long or short or byte && Convert.ToInt64(partition) is var wide && wide >= int.MinValue && wide <= int.MaxValue)
+                        {
+                            tenants.Add((int)wide);
+                        }
+                        else
+                        {
+                            // not a tenant id we know how to compare - safest is everybody
+                            global = true;
+                        }
+                    }
+                }
+            }
+
+            public bool TryMerge(TenantAccumulator other)
+            {
+                var (otherGlobal, otherTenants) = other.Read();
+                lock (tenants)
+                {
+                    if (closed)
+                    {
+                        return false;
+                    }
+
+                    global |= otherGlobal;
+                    tenants.UnionWith(otherTenants);
+                    return true;
+                }
+            }
+
+            /// <summary>Ends the collecting and returns the tenants, or null for global.</summary>
+            public IReadOnlyCollection<int> Close()
+            {
+                lock (tenants)
+                {
+                    closed = true;
+                    // nothing known about the tenants is the same as "all of them" - never "none of them"
+                    return global || tenants.Count == 0 ? null : tenants.ToArray();
+                }
+            }
+
+            private (bool Global, int[] Tenants) Read()
+            {
+                lock (tenants)
+                {
+                    return (global, tenants.ToArray());
+                }
+            }
         }
 
         private TableTopicMap BuildMap()
