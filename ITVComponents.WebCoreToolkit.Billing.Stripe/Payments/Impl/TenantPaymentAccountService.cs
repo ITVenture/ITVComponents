@@ -215,7 +215,7 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Payments.Impl
             // Asked here rather than let the provider refuse: its message names fields of ITS model and reaches
             // the shop owner verbatim, who then reads about an API he has never heard of. These three are the
             // ones v2 will not create an account without.
-            EnsureConfigurationServable(tenantId, dashboard, options);
+            ConnectResponsibilities.EnsureServable(tenantId, dashboard, options.Stripe);
             EnsureSupplied(tenantId, accountCountry, "country", "Land");
             EnsureSupplied(tenantId, contactEmail, "contact e-mail", "Kontakt-E-Mail");
             EnsureSupplied(tenantId, entityType, "entity type", "Rechtsform");
@@ -276,8 +276,8 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Payments.Impl
                         // a chargeback. In v1 this followed from the account type without anyone deciding it.
                         Responsibilities = new V2.Core.AccountCreateDefaultsResponsibilitiesOptions
                         {
-                            FeesCollector = string.IsNullOrWhiteSpace(options.Stripe.FeesCollector) ? "stripe" : options.Stripe.FeesCollector,
-                            LossesCollector = string.IsNullOrWhiteSpace(options.Stripe.LossesCollector) ? "stripe" : options.Stripe.LossesCollector
+                            FeesCollector = ConnectResponsibilities.Normalize(options.Stripe.FeesCollector),
+                            LossesCollector = ConnectResponsibilities.Normalize(options.Stripe.LossesCollector)
                         }
                     },
                     Metadata = new Dictionary<string, string> { ["tenantId"] = tenantId.ToString() },
@@ -397,42 +397,6 @@ namespace ITVComponents.WebCoreToolkit.Billing.Stripe.Payments.Impl
         private static string? StreetLine(PostalAddress address)
             => FirstFilled(string.Join(" ", new[] { address.Street, address.Number }
                 .Where(p => !string.IsNullOrWhiteSpace(p))));
-
-        /// <summary>
-        /// Refuses the ONE combination the provider does not serve on the API version this SDK speaks: an
-        /// express dashboard together with the provider carrying the losses.
-        /// <para>
-        /// Each half is generally available; only together are they in public preview, and a preview needs the
-        /// preview API version. That version cannot be asked for from here - Stripe.net pins it
-        /// (<c>StripeConfiguration.ApiVersion</c> has no setter, <c>RequestOptions.StripeVersion</c> is
-        /// internal), and only the beta package carries it. So this is a wait, not a switch: once the
-        /// combination goes generally available, a later stable SDK serves it and nothing here has to change.
-        /// </para>
-        /// <para>
-        /// Caught BEFORE the call, because the provider answers it with "This account configuration is not
-        /// supported" - a sentence that names neither which of the two settings is at fault nor that a third
-        /// option exists, and that would travel all the way to the shop owner.
-        /// </para>
-        /// </summary>
-        private static void EnsureConfigurationServable(int tenantId, string dashboard, TenantPaymentsOptions options)
-        {
-            var losses = string.IsNullOrWhiteSpace(options.Stripe.LossesCollector) ? "stripe" : options.Stripe.LossesCollector.Trim().ToLowerInvariant();
-            if (!string.Equals(dashboard, "express", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(losses, "stripe", StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            LogEnvironment.LogEvent(
-                $"Refusing to create a connected account for tenant {tenantId}: DashboardType 'express' together with LossesCollector 'stripe' is only served on a preview API version, which this SDK cannot request. Either set LossesCollector to 'application' (the PLATFORM then carries negative balances - a liability, not a setting), or set DashboardType to 'full' (the provider keeps the liability, but the tenant gets a full account and signs in there itself; the dashboard link stops working). See Migration-Future_10-MLM.md 64.7.",
-                LogSeverity.Error, "StripeConnect");
-
-            throw new TenantPaymentException(PaymentErrorCodes.UnsupportedAccountConfiguration,
-                "Die eingestellte Kombination aus Express-Dashboard und Haftung beim Anbieter wird derzeit nur "
-                + "auf einer Vorschau-Version angeboten. Entweder traegt die Plattform die Haftung "
-                + "(LossesCollector = application) oder der Mandant bekommt ein vollwertiges Konto "
-                + "(DashboardType = full). Beides ist eine Entscheidung, keine Panne.");
-        }
 
         /// <summary>
         /// Refuses with a code and a sentence that names the missing entry and where to enter it, instead of

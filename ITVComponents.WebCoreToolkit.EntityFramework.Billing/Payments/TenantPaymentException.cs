@@ -94,9 +94,10 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Payments
         public const string UnsupportedChargeType = "Payments_Error_UnsupportedChargeType";
 
         /// <summary>
-        /// The configured combination of dashboard and liability is one the provider only serves on a preview
-        /// API version, which this SDK cannot be asked for. Its own code because the remedy is a configuration
-        /// decision with money attached - not something a retry or a support ticket fixes.
+        /// The configured combination of fees and liability is one the provider does not serve: it prices the
+        /// account (fees collected by the provider) while the platform is to carry the losses. Its own code
+        /// because the remedy is a configuration decision with money attached - not something a retry or a
+        /// support ticket fixes.
         /// </summary>
         public const string UnsupportedAccountConfiguration = "Payments_Error_UnsupportedAccountConfiguration";
 

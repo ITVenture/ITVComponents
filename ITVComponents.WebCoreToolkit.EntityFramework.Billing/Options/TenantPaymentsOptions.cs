@@ -237,6 +237,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Billing.Options
         /// Who carries the losses from disputes and negative balances: <c>stripe</c> (default) or
         /// <c>application</c>. See <see cref="FeesCollector"/> - with <c>application</c> a chargeback against a
         /// tenant lands on the platform's balance.
+        /// <para>
+        /// Whoever prices the account carries its losses: <see cref="FeesCollector"/> <c>stripe</c> requires
+        /// <c>stripe</c> here, and account creation refuses the other combination before calling the provider.
+        /// Fixed per account once created - changing it affects new accounts only.
+        /// </para>
         /// </summary>
         public string LossesCollector { get; set; } = "stripe";
 
