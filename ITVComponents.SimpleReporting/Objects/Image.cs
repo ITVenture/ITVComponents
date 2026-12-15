@@ -13,6 +13,6 @@ namespace ITVComponents.SimpleReporting.Objects
 
         public RectangleF ObjectRegion { get; set; }
 
-        public System.Drawing.Image ImageValue { get; set; }
+        public byte[] ImageData { get; set; }
     }
 }

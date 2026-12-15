@@ -8,7 +8,6 @@ using ITVComponents.DataAccess;
 using ITVComponents.SimpleReporting.Config;
 using ITVComponents.SimpleReporting.Helpers;
 using ITVComponents.SimpleReporting.Objects;
-using Image = System.Drawing.Image;
 
 namespace ITVComponents.SimpleReporting
 {
@@ -114,10 +113,10 @@ namespace ITVComponents.SimpleReporting
         /// <summary>
         /// Puts an image at the desired position and scales the image accurately
         /// </summary>
-        /// <param name="image">the image to put into the given rectangle</param>
+        /// <param name="imageData">the encoded image (e.g. png or jpeg) to put into the given rectangle</param>
         /// <param name="position">the rectangle where to place the image</param>
         /// <param name="layerName">the layer on which t add the object</param>
-        void DrawImage(Image image, RectangleF position, string layerName = null);
+        void DrawImage(byte[] imageData, RectangleF position, string layerName = null);
 
         /// <summary>
         /// Draws a range of objects in the same positionrect

@@ -2,8 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Printing;
-using System.Drawing.Text;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -17,17 +16,13 @@ using ITVComponents.SimpleReporting.Helpers;
 using ITVComponents.SimpleReporting.Internal;
 using ITVComponents.SimpleReporting.ObjectPositioning;
 using ITVComponents.SimpleReporting.Objects;
-using Image = System.Drawing.Image;
 
 namespace ITVComponents.SimpleReporting
 {
     public abstract class BaseDocumentPrinter:IDocument, IInternalDocument
     {
         private List<Page> pages = new List<Page>();
-        private Dictionary<string,Font> fonts = new Dictionary<string, Font>();
         public abstract DocumentConfiguration Configuration { get; }
-        private Graphics measurer;
-        private Bitmap measurementimage;
         private RenderContext renderContext;
         private int objectCounter = 0;
         private bool countObjects = true;
@@ -50,12 +45,6 @@ namespace ITVComponents.SimpleReporting
                 typeof(bool)
             });
             renderContext = new RenderContext(() => ContentArea);
-            measurementimage = new Bitmap(5000, 5000);
-            float x = measurementimage.HorizontalResolution;
-            measurementimage.SetResolution(300, 300);
-            measurer = Graphics.FromImage(measurementimage);
-            measurer.PageUnit = GraphicsUnit.Document;
-            measurer.PageScale = 300/x;
         }
 
         /// <summary>
@@ -315,26 +304,33 @@ namespace ITVComponents.SimpleReporting
         /// <returns>the resulting size of the text</returns>
         public SizeF MeasureText(string text, string fontName, float fontSize, FontStyle fontStyle, SizeF maxSize, StringAlignment horizontalAlignment, StringAlignment verticalAlignment, float desiredLineHeight = 0)
         {
-            text = ReplacePageIdTextValue(text, CurrentPage.ToString());
-            Font f = GetFont(fontName, fontSize, fontStyle);
-            var format = new StringFormat() { Alignment = horizontalAlignment, LineAlignment = verticalAlignment, Trimming = StringTrimming.Word, FormatFlags = StringFormatFlags.MeasureTrailingSpaces };
-            text = ReplacePageCounterTextValue(text, PageCountMeasurementReplacerLength);
-            if (char.IsWhiteSpace(text, text.Length - 1))
+            if (string.IsNullOrEmpty(text))
             {
-                text += "#";
+                return SizeF.Empty;
             }
-            var retVal = measurer.MeasureString(text, f, maxSize, format);
-            float height = retVal.Height;
-            float width = retVal.Width;
-            if (Math.Abs(desiredLineHeight) > 0.1F)
+
+            text = ReplacePageIdTextValue(text, CurrentPage.ToString());
+            text = ReplacePageCounterTextValue(text, PageCountMeasurementReplacerLength);
+            var lines = WrapText(text, fontName, fontSize, fontStyle, maxSize.Width);
+            float lineHeight = Math.Abs(desiredLineHeight) > 0.1F
+                ? desiredLineHeight
+                : GetFontMetrics(fontName, fontSize, fontStyle).LineSpacing;
+            float width = lines.Count != 0 ? lines.Max(n => MeasureTextWidth(n, fontName, fontSize, fontStyle)) : 0;
+            float height = lines.Count * lineHeight;
+            // like a measurement in a layout rectangle: a size of 0 means unlimited
+            if (maxSize.Width > 0)
             {
-                height = height/f.FontFamily.GetLineSpacing(fontStyle)*desiredLineHeight;
+                width = Math.Min(width, maxSize.Width);
+            }
+
+            if (maxSize.Height > 0)
+            {
+                height = Math.Min(height, maxSize.Height);
             }
 
             width = (float)Math.Round(width, 1, MidpointRounding.AwayFromZero);
             height = (float)Math.Round(height, 1, MidpointRounding.AwayFromZero);
-            retVal = new SizeF(width, height);
-            return retVal;
+            return new SizeF(width, height);
         }
 
         /// <summary>
@@ -363,19 +359,44 @@ namespace ITVComponents.SimpleReporting
         /// <summary>
         /// Puts an image at the desired position and scales the image accurately
         /// </summary>
-        /// <param name="image">the image to put into the given rectangle</param>
+        /// <param name="imageData">the encoded image (e.g. png or jpeg) to put into the given rectangle</param>
         /// <param name="position">the rectangle where to place the image</param>
         /// <param name="layerName">the layer on which t add the object</param>
-        public void DrawImage(Image image, RectangleF position, string layerName = null)
+        public void DrawImage(byte[] imageData, RectangleF position, string layerName = null)
         {
+            if (imageData == null)
+            {
+                throw new ArgumentNullException(nameof(imageData));
+            }
+
             Objects.Image img = new Objects.Image
             {
-                ImageValue = image,
+                ImageData = imageData,
                 ObjectRegion = position,
                 ObjectId = countObjects ? ++objectCounter : objectCounter
             };
 
             pages[CurrentPage-1].AddObject(img, layerName);
+        }
+
+        /// <summary>
+        /// Puts an image at the desired position and scales the image accurately
+        /// </summary>
+        /// <param name="imageStream">a stream containing the encoded image (e.g. png or jpeg). The stream is read to its end but not closed</param>
+        /// <param name="position">the rectangle where to place the image</param>
+        /// <param name="layerName">the layer on which t add the object</param>
+        public void DrawImage(Stream imageStream, RectangleF position, string layerName = null)
+        {
+            if (imageStream == null)
+            {
+                throw new ArgumentNullException(nameof(imageStream));
+            }
+
+            using (var buffer = new MemoryStream())
+            {
+                imageStream.CopyTo(buffer);
+                DrawImage(buffer.ToArray(), position, layerName);
+            }
         }
 
         /// <summary>
@@ -679,6 +700,25 @@ namespace ITVComponents.SimpleReporting
         protected abstract void FinalizeDocument();
 
         /// <summary>
+        /// Measures the width of a single-line text with the font engine of the renderer
+        /// </summary>
+        /// <param name="text">the text to measure. Contains no line breaks</param>
+        /// <param name="fontName">the name of the font</param>
+        /// <param name="fontSize">the font size in points</param>
+        /// <param name="fontStyle">the font style</param>
+        /// <returns>the width of the text in document units (1/100 inch)</returns>
+        protected abstract float MeasureTextWidth(string text, string fontName, float fontSize, FontStyle fontStyle);
+
+        /// <summary>
+        /// Gets the vertical metrics of a font from the font engine of the renderer
+        /// </summary>
+        /// <param name="fontName">the name of the font</param>
+        /// <param name="fontSize">the font size in points</param>
+        /// <param name="fontStyle">the font style</param>
+        /// <returns>line spacing and descent in document units (1/100 inch)</returns>
+        protected abstract FontMetrics GetFontMetrics(string fontName, float fontSize, FontStyle fontStyle);
+
+        /// <summary>
         /// creates a new page for this printer
         /// </summary>
         /// <returns>a new page instance</returns>
@@ -777,8 +817,7 @@ namespace ITVComponents.SimpleReporting
                 float descentHeight;
 
                 var lines = SplitMeasureString(ReplacePageCounterTextValue(text, PageCountMeasurementReplacerLength),
-                    fontName, fontSize, fontStyle, sz, horizontalAlignment,
-                    verticalAlignment, out descentHeight);
+                    fontName, fontSize, fontStyle, sz, out descentHeight);
                 float finalHeight = desiredLineHeight*lines.Length + descentHeight;
                 float maxWidth = 0;
                 float nextY = position.Y; // - spacingDiffer;
@@ -817,129 +856,33 @@ namespace ITVComponents.SimpleReporting
         /// <param name="fontName">the font-name</param>
         /// <param name="fontSize">the font-size</param>
         /// <param name="fontStyle">the font-style</param>
-        /// <param name="maxSize">the maximum rectangle</param>
-        /// <param name="horizontalAlignment">the horizontal alignment</param>
-        /// <param name="verticalAlignment">the vertical alignment</param>
+        /// <param name="maxSize">the maximum rectangle. Lines that do not completely fit into its height are omitted (at least one line is kept)</param>
         /// <param name="descent">the descent size of the font. This is required to fit a text at its bottom into a textbox</param>
         /// <returns>an array of lines that represents the provided string</returns>
-        private string[] SplitMeasureString(string text, string fontName, float fontSize, FontStyle fontStyle, SizeF maxSize, StringAlignment horizontalAlignment, StringAlignment verticalAlignment, out float descent)
+        private string[] SplitMeasureString(string text, string fontName, float fontSize, FontStyle fontStyle, SizeF maxSize, out float descent)
         {
             text = ReplacePageIdTextValue(text, CurrentPage.ToString());
-            Font f = GetFont(fontName, fontSize, fontStyle);
-            decimal units = f.FontFamily.GetLineSpacing(fontStyle);
-            decimal descentUnits = f.FontFamily.GetCellDescent(fontStyle);
-            decimal emh = f.FontFamily.GetEmHeight(fontStyle);
-            decimal lineSize = units/emh*((decimal) fontSize/72)*100;
-            decimal descentPoints = descentUnits/emh*((decimal) fontSize/72)*100;
-            descent = (float) descentPoints;
-            float epsilon = (float) lineSize/2F;
-            var ranges =
-                (from t in text.Select((c, i) => new {Character = c, Index = i}) where char.IsLetterOrDigit(t.Character) select t)
-                    .ToArray();
-            List<CharacterRange[]> allranges = new List<CharacterRange[]>();
-            List<CharacterRange> singleList = new List<CharacterRange>();
-            int lastStart = -2;
-            int lastId = -2;
-            for (int i = 0; i < ranges.Length; i++)
+            var metrics = GetFontMetrics(fontName, fontSize, fontStyle);
+            descent = metrics.Descent;
+            var lines = WrapText(text, fontName, fontSize, fontStyle, maxSize.Width);
+            if (maxSize.Height > 0 && metrics.LineSpacing > 0)
             {
-                if (singleList.Count == 31)
+                int visibleLines = Math.Max(1, (int)Math.Floor(maxSize.Height / metrics.LineSpacing));
+                if (lines.Count > visibleLines)
                 {
-                    allranges.Add(singleList.ToArray());
-                    singleList.Clear();
+                    return lines.Take(visibleLines).ToArray();
                 }
-
-                if (lastId < ranges[i].Index - 1)
-                {
-                    if (lastId >= 0)
-                    {
-                        var rng = new CharacterRange(lastStart, lastId - lastStart + 1);
-                        var ln = ranges[i].Index - lastId -1;
-                        string tmp = text.Substring(lastId + 1, ln);
-                        if (tmp.Any(n => !char.IsWhiteSpace(n)))
-                        {
-                            rng.Length += ln;
-                        }
-
-                        singleList.Add(rng);
-                    }
-
-                    lastStart = ranges[i].Index;
-                }
-
-                lastId = ranges[i].Index;
-            }
-
-            if (lastId < 0)
-            {
-                lastId = text.Length - 1;
-                lastStart = 0;
-            }
-
-            singleList.Add(new CharacterRange(lastStart, lastId - lastStart + 1));
-            allranges.Add(singleList.ToArray());
-            List<Region> regions = new List<Region>();
-            List<CharacterRange> measuredRanges = new List<CharacterRange>();
-            bool restVisible = true;
-            foreach (var config in allranges)
-            {
-                var format = new StringFormat() {Alignment = horizontalAlignment, LineAlignment = verticalAlignment, Trimming = StringTrimming.Word, FormatFlags = StringFormatFlags.MeasureTrailingSpaces};
-                format.SetMeasurableCharacterRanges(config);
-                var tmp =
-                    measurer.MeasureCharacterRanges(
-                        text, f,
-                        new RectangleF(new PointF(10F, 10F), maxSize),
-                        format);
-                regions.AddRange(tmp);
-                measuredRanges.AddRange(config);
-                if (tmp.Any(n => n.IsEmpty(measurer)||Math.Abs(n.GetBounds(measurer).Width) < 0.2F))
-                {
-                    restVisible = false;
-                    break;
-                }
-            }
-
-            float lastTop = -1;
-            lastStart = -1;
-            var matched = (from n in regions.Select((r, i) => new {Index = i, Region = r})
-                join m in measuredRanges.Select((r, i) => new {Index = i, Range = r}) on n.Index equals m.Index
-                select new {n.Index, n.Region, m.Range.First, m.Range.Length}).ToArray();
-            List<string> lines = new List<string>();
-            var lastMatch = matched.FirstOrDefault();
-            lastMatch = null;
-            for (int i = 0; i < matched.Length; i++)
-            {
-                var reg = matched[i];
-                var top = reg.Region.GetBounds(measurer).Top;
-                if (Math.Abs(top - lastTop) > epsilon)
-                {
-                    if (lastTop >= -0.2F)
-                    {
-                        int ln = reg.First - 1 - lastStart;
-                        if (lastMatch != null)
-                        {
-                            int tmpL = reg.First - 1 - lastMatch.First;
-                            if (tmpL < lastMatch.Length)
-                            {
-                                ln += lastMatch.Length - tmpL;
-                            }
-                        }
-
-                        lines.Add(text.Substring(lastStart,ln));
-                    }
-
-                    lastStart = reg.First;
-                    lastTop = top;
-                }
-
-                lastMatch = reg;
-            }
-
-            if (restVisible)
-            {
-                lines.Add(text.Substring(lastStart));
             }
 
             return lines.ToArray();
+        }
+
+        /// <summary>
+        /// Splits a text into lines that fit into the given width, using the font engine of the renderer
+        /// </summary>
+        private IList<string> WrapText(string text, string fontName, float fontSize, FontStyle fontStyle, float maxWidth)
+        {
+            return TextLayout.WrapLines(text, maxWidth, n => MeasureTextWidth(n, fontName, fontSize, fontStyle));
         }
 
         /// <summary>
@@ -1001,26 +944,6 @@ namespace ITVComponents.SimpleReporting
         private string ReplacePageIdTextValue(string original, string counterString)
         {
             return Regex.Replace(original, @"(?<pre>[^\\\w])%cp(?<post>\W|$)", $"${{pre}}{counterString}${{post}}");
-        }
-
-        /// <summary>
-        /// Creates a font that can be used for measuring strings
-        /// </summary>
-        /// <param name="fontName">the fontName that is used for the given font</param>
-        /// <param name="fontSize">the size of the given font</param>
-        /// <param name="fontStyle">the font-Style to apply for the measurement</param>
-        /// <returns>a Font-Object that reflets the given information</returns>
-        private Font GetFont(string fontName, float fontSize, FontStyle fontStyle)
-        {
-            string font = $"{fontName}.{fontSize}.{fontStyle}";
-            if (fonts.ContainsKey(font))
-            {
-                return fonts[font];
-            }
-
-            Font f = new Font(fontName,fontSize,fontStyle);
-            fonts.Add(font, f);
-            return f;
         }
 
         /// <summary>
