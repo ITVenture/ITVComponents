@@ -220,6 +220,56 @@ namespace ITVComponents.SimpleReporting.PdfSharp.Test
             CollectionAssert.AreEqual(new[] { "no wrap at all" }, TextLayout.WrapLines("no wrap at all", double.MaxValue, measure).ToArray());
         }
 
+        /// <summary>
+        /// BUG PRE305: tabs and other control characters are removed before measuring and wrapping, \r and \r\n are line breaks
+        /// </summary>
+        [TestMethod]
+        public void TextLayoutRemovesControlCharacters()
+        {
+            Func<string, double> measure = n =>
+            {
+                Assert.IsFalse(n.Any(char.IsControl), $"control character passed to the measurement: '{n}'");
+                return n.Length;
+            };
+
+            CollectionAssert.AreEqual(new[] { "A", "", "BC", "D" }, TextLayout.WrapLines("A\n\t\t\nB\tC\rD", 100, measure).ToArray());
+            CollectionAssert.AreEqual(new[] { "A", "B" }, TextLayout.WrapLines("A\r\nB\u007F\f\v", 100, measure).ToArray());
+            Assert.AreEqual("a  b\nc", TextLayout.Normalize("a  b\r\nc\u0001"));
+        }
+
+        /// <summary>
+        /// BUG PRE305: tabs must not be drawn as .notdef glyph (box), neither in normal nor in rotated texts
+        /// </summary>
+        [TestMethod]
+        public void ControlCharactersAreNotRendered()
+        {
+            var file = OutputFile("controlchars");
+            var generator = CreateGenerator(file, false);
+            generator.InitializeDocument();
+            var area = generator.ContentArea;
+            generator.WriteText("A\n\t\t\nB\tC\rD", "Arial", 14, FontStyle.Regular, new RectangleF(area.Left, area.Top, area.Width, 200),
+                StringAlignment.Center, StringAlignment.Near);
+            generator.WriteText("A\n\t\t\nB\tC\rD", "Arial", 14, FontStyle.Regular, new RectangleF(area.Left, area.Top + 300, 300, 300),
+                StringAlignment.Center, StringAlignment.Center, rotation: 30, measure: false);
+            generator.Flush();
+
+            using (var doc = Open(file))
+            {
+                var page = doc.Pages[0];
+                var content = new StringBuilder();
+                for (int i = 0; i < page.Contents.Elements.Count; i++)
+                {
+                    content.Append(Encoding.ASCII.GetString(page.Contents.Elements.GetDictionary(i).Stream.UnfilteredValue));
+                }
+
+                var glyphStrings = System.Text.RegularExpressions.Regex.Matches(content.ToString(), "<([0-9A-Fa-f]+)>\\s*Tj")
+                    .Select(n => n.Groups[1].Value).ToArray();
+                Assert.AreEqual(6, glyphStrings.Count(n => n.Length != 0), $"expected the lines A, BC and D twice: {string.Join(" | ", glyphStrings)}");
+                Assert.IsFalse(glyphStrings.Any(n => Enumerable.Range(0, n.Length / 4).Any(i => n.Substring(i * 4, 4) == "0000")),
+                    $".notdef glyph rendered: {string.Join(" | ", glyphStrings)}");
+            }
+        }
+
         private static string OutputFile(string testCase)
         {
             return Path.Combine(OutputDirectory, $"{testCase}_pdfsharp.pdf");

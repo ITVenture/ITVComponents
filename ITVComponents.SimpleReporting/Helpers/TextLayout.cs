@@ -24,7 +24,7 @@ namespace ITVComponents.SimpleReporting.Helpers
         {
             var retVal = new List<string>();
             bool wrap = maxWidth > 0 && !double.IsInfinity(maxWidth) && maxWidth < double.MaxValue;
-            foreach (var paragraph in (text ?? string.Empty).Replace("\r\n", "\n").Split('\n'))
+            foreach (var paragraph in Normalize(text).Split('\n'))
             {
                 if (!wrap || measureWidth(paragraph) <= maxWidth)
                 {
@@ -63,6 +63,40 @@ namespace ITVComponents.SimpleReporting.Helpers
             }
 
             return retVal;
+        }
+
+        /// <summary>
+        /// Prepares a text for measurement and rendering: line breaks (\r\n, \r) become \n, tabs and all other control characters are removed
+        /// (like the iTextSharp based generator; a font has no glyph for them and would render a box)
+        /// </summary>
+        /// <param name="text">the raw text</param>
+        /// <returns>the text containing only printable characters and \n as line break</returns>
+        public static string Normalize(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            var retVal = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\r')
+                {
+                    retVal.Append('\n');
+                    if (i + 1 < text.Length && text[i + 1] == '\n')
+                    {
+                        i++;
+                    }
+                }
+                else if (c == '\n' || (c >= 0x20 && c != 0x7F))
+                {
+                    retVal.Append(c);
+                }
+            }
+
+            return retVal.ToString();
         }
 
         /// <summary>

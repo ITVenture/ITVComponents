@@ -412,7 +412,14 @@ namespace ITVComponents.SimpleReporting.PdfSharp
                 {
                     // pdf rotation is counter-clockwise, XGraphics (top-down) rotates clockwise
                     gfx.RotateAtTransform(-text.Rotation, center);
-                    gfx.DrawString(text.TextValue, font, brush, new XRect(center.X - drawRect.Width / 2, center.Y, drawRect.Width, 0), format);
+                    // explicit line breaks only (no wrapping), the block of lines is centered vertically around the center of the rectangle
+                    var lines = TextLayout.WrapLines(text.TextValue, double.MaxValue, n => 0);
+                    double baseLine = center.Y - (lines.Count - 1) * text.FontSize / 2;
+                    foreach (var line in lines)
+                    {
+                        gfx.DrawString(line, font, brush, new XRect(center.X - drawRect.Width / 2, baseLine, drawRect.Width, 0), format);
+                        baseLine += text.FontSize;
+                    }
                 }
                 finally
                 {
