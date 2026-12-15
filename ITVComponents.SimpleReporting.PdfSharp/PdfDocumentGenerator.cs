@@ -49,6 +49,8 @@ namespace ITVComponents.SimpleReporting.PdfSharp
 
         private bool fontsInitialized;
 
+        private bool transparentTextMovedLogged;
+
         private XGraphics measureContext;
 
         private static bool agplWarningLogged;
@@ -178,6 +180,7 @@ namespace ITVComponents.SimpleReporting.PdfSharp
         protected override void PrepareDocument()
         {
             layers.Clear();
+            transparentTextMovedLogged = false;
             EnsureLicense();
             InitializeFontFactory();
             fontsInitialized = true;
@@ -193,7 +196,15 @@ namespace ITVComponents.SimpleReporting.PdfSharp
             }
 
             optionalContent = new OptionalContentRegistry(Document);
-            InitializeLayers(optionalContent);
+            if (!UsePdfA)
+            {
+                InitializeLayers(optionalContent);
+            }
+            else if (Layers.Any())
+            {
+                // PDF/A-1 does not allow optional content: the objects of the layers are drawn as regular page content
+                LogEnvironment.LogEvent($"PDF/A does not support layers. The layers {string.Join(", ", Layers.Select(n => n.LayerName))} are drawn as regular page content.", LogSeverity.Warning);
+            }
         }
 
         /// <summary>
@@ -372,7 +383,9 @@ namespace ITVComponents.SimpleReporting.PdfSharp
         protected virtual void PdfAddText(XGraphics gfx, Text text)
         {
             var font = GetFont(text.FontName, text.FontSize, text.FontStyle);
-            var brush = new XSolidBrush(ToOpaqueColor(text.TextColor));
+            // like the iTextSharp generator, texts keep their transparency (e.g. watermarks). PDF/A-1 does not allow transparency,
+            // there a transparent text is drawn opaque behind the page content (see IsForeground)
+            var brush = new XSolidBrush(UsePdfA ? ToOpaqueColor(text.TextColor) : ToTransparentColor(text.TextColor));
             var drawRect = TranslateToPdf(text.ObjectRegion);
             var alignment = text.HorizontalAlignment == StringAlignment.Near
                 ? XStringAlignment.Near
@@ -567,7 +580,19 @@ namespace ITVComponents.SimpleReporting.PdfSharp
                     }
                     else
                     {
-                        var helper = layers.First(n => n.Layer == layer);
+                        var helper = layers.FirstOrDefault(n => n.Layer == layer);
+                        if (helper == null)
+                        {
+                            // no optional content (PDF/A): the layer is drawn as regular page content
+                            for (int i = index; i < end; i++)
+                            {
+                                DrawObject(gfx, objects[i]);
+                            }
+
+                            index = end;
+                            continue;
+                        }
+
                         var propertyName = OptionalContentRegistry.GetPropertyName(target, helper.OptionalContentGroup);
                         var content = gfx.Internals.ContentStringBuilder;
                         // q /OC /name BDC q ... Q EMC Q -> the marked content never crosses a text object or graphics-state boundary
@@ -647,9 +672,26 @@ namespace ITVComponents.SimpleReporting.PdfSharp
 
         /// <summary>
         /// Same placement as the iTextSharp generator: texts and images go to the direct content, frames and lines to the under content.
-        /// Objects on a layer are placed according to the layer location
+        /// Objects on a layer are placed according to the layer location.
+        /// In a PDF/A document a transparent text is always placed behind the content: it is drawn opaque and would otherwise cover the page
         /// </summary>
-        private static bool IsForeground(LayerObject element)
+        private bool IsForeground(LayerObject element)
+        {
+            if (UsePdfA && element.Object is Text text && text.TextColor.A < 255)
+            {
+                if (!transparentTextMovedLogged && IsForegroundByLocation(element))
+                {
+                    transparentTextMovedLogged = true;
+                    LogEnvironment.LogEvent("PDF/A does not allow transparency. Transparent texts are drawn opaque behind the page content instead of in front of it.", LogSeverity.Warning);
+                }
+
+                return false;
+            }
+
+            return IsForegroundByLocation(element);
+        }
+
+        private static bool IsForegroundByLocation(LayerObject element)
         {
             if (element.Layer != null)
             {
@@ -657,6 +699,11 @@ namespace ITVComponents.SimpleReporting.PdfSharp
             }
 
             return element.Object is Text || element.Object is Image;
+        }
+
+        private static XColor ToTransparentColor(Color color)
+        {
+            return XColor.FromArgb(color.A, color.R, color.G, color.B);
         }
 
         private static XColor ToOpaqueColor(Color color)

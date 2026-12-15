@@ -188,9 +188,10 @@ namespace ITVComponents.Scripting.CScript
         public static void Prepare(IScope scope, InitializeScopeVariables prepareVariables = null,
             ScriptingPolicy policy = null)
         {
-            // Der Scope ist die Sitzung; die Standard-Rueckrufe erwarten dafuer etwas
-            // Wegwerfbares.
-            using (var session = new ScopeSession(scope))
+            // Der Scope ist die Sitzung. Die Rueckrufe bekommen dieselbe Sitzungsart wie bei
+            // BeginRepl - nur die erkennen ExpressionParser.Parse/ParseBlock ($$, Parse, Eval)
+            // und Execute(IDisposable) (Run, RunStream) als Sitzung.
+            using (var session = new InterpreterBuffer.ReplSession(scope, policy))
             {
                 if (prepareVariables != null)
                 {
@@ -383,27 +384,6 @@ namespace ITVComponents.Scripting.CScript
             public int SuspectLine { get; }
 
             public string Errors { get; }
-        }
-
-        /// <summary>
-        /// Reicht den Scope als Sitzung durch.
-        /// </summary>
-        /// <remarks>
-        /// Die Standard-Rueckrufe verlangen etwas Wegwerfbares als Sitzung. Der Interpreter
-        /// braucht dafuer keinen eigenen Zustand - alles Noetige steht im Scope.
-        /// </remarks>
-        private sealed class ScopeSession : IDisposable
-        {
-            public ScopeSession(IScope scope)
-            {
-                Scope = scope;
-            }
-
-            public IScope Scope { get; }
-
-            public void Dispose()
-            {
-            }
         }
     }
 }

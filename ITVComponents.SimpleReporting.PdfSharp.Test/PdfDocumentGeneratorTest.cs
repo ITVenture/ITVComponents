@@ -135,6 +135,56 @@ namespace ITVComponents.SimpleReporting.PdfSharp.Test
         }
 
         /// <summary>
+        /// BUG PRE304: a transparent watermark on a front layer must stay transparent, otherwise it covers the stamped page
+        /// </summary>
+        [TestMethod]
+        public void WatermarkKeepsTransparency()
+        {
+            var source = OutputFile("watermarksource");
+            var target = OutputFile("watermark");
+            RenderReport(CreateGenerator(source, false), false);
+
+            var stamper = new PdfDocumentStamper { LicenseKey = licenseKey, TargetFile = target };
+            stamper.ReadDocument(source);
+            stamper.AddLayer(new Layer("Watermark") { Location = LayerLocation.Front, Print = true, Show = true });
+            stamper.MoveToPage(1);
+            stamper.WriteText("PRINTED FROM ELECTRONIC FILE", "Arial", 55F, FontStyle.Bold, stamper.PageRectangle,
+                StringAlignment.Center, StringAlignment.Center, 0F, 33F, Color.FromArgb(99, 180, 180, 180), false, "Watermark");
+            stamper.Flush();
+
+            using (var doc = Open(target))
+            {
+                var opacities = GetFillOpacities(doc.Pages[0]).ToArray();
+                Assert.IsTrue(opacities.Any(n => Math.Abs(n - 99 / 255.0) < 0.01), $"no fill opacity of ~0.39 found (found: {string.Join(", ", opacities)})");
+            }
+        }
+
+        /// <summary>
+        /// PDF/A does not allow transparency and optional content: the watermark is drawn opaque (behind the content) and the layer is omitted
+        /// </summary>
+        [TestMethod]
+        public void PdfAWatermarkIsOpaqueAndWithoutLayers()
+        {
+            var file = OutputFile("pdfa_watermark");
+            var generator = CreateGenerator(file, true);
+            generator.AddLayer(new Layer("Watermark") { Location = LayerLocation.Front });
+            generator.InitializeDocument();
+            var area = generator.ContentArea;
+            generator.WriteText("Content below the watermark", "Arial", 12, FontStyle.Regular, new RectangleF(area.Left, area.Top + 400, area.Width, 30),
+                StringAlignment.Center, StringAlignment.Near);
+            generator.WriteText("PRINTED FROM ELECTRONIC FILE", "Arial", 55F, FontStyle.Bold, generator.PageRectangle,
+                StringAlignment.Center, StringAlignment.Center, 0F, 33F, Color.FromArgb(99, 180, 180, 180), false, "Watermark");
+            generator.Flush();
+
+            using (var doc = Open(file))
+            {
+                Assert.IsNull(doc.Internals.Catalog.Elements.GetDictionary("/OCProperties"), "PDF/A-1 does not allow optional content");
+                var opacities = GetFillOpacities(doc.Pages[0]).ToArray();
+                Assert.IsFalse(opacities.Any(n => n < 0.999), $"PDF/A-1 does not allow transparency (found: {string.Join(", ", opacities)})");
+            }
+        }
+
+        /// <summary>
         /// The text measurement uses PDFsharp: a longer text in a narrow box is split into several lines, all of them fit into the box width
         /// </summary>
         [TestMethod]
@@ -367,6 +417,24 @@ namespace ITVComponents.SimpleReporting.PdfSharp.Test
                     {
                         yield return obj;
                     }
+                }
+            }
+        }
+
+        private static IEnumerable<double> GetFillOpacities(global::PdfSharp.Pdf.PdfPage page)
+        {
+            var states = page.Resources.Elements.GetDictionary("/ExtGState");
+            if (states == null)
+            {
+                yield break;
+            }
+
+            foreach (var key in states.Elements.Keys)
+            {
+                var state = states.Elements.GetDictionary(key);
+                if (state != null && state.Elements.ContainsKey("/ca"))
+                {
+                    yield return state.Elements.GetReal("/ca");
                 }
             }
         }

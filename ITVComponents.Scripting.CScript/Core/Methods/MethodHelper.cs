@@ -642,8 +642,9 @@ namespace ITVComponents.Scripting.CScript.Core.Methods
                 for (int i = 0, a=0; i < max && retVal; i++, a++)
                 {
                     //bool rv = retVal;
-                    retVal &= ((parameterTypes[i] == typeof(ObjectLiteral) && parameters[a].ParameterType.IsInterface) ||
-                               (parameterTypes[i] == typeof(FunctionLiteral) && typeof(Delegate).IsAssignableFrom(parameters[a].ParameterType)) ||
+                    // script functions are subclasses of the abstract FunctionLiteral (e.g. InterpretedFunction), therefore no exact type comparison
+                    retVal &= ((parameterTypes[i] != null && typeof(ObjectLiteral).IsAssignableFrom(parameterTypes[i]) && parameters[a].ParameterType.IsInterface) ||
+                               (parameterTypes[i] != null && typeof(FunctionLiteral).IsAssignableFrom(parameterTypes[i]) && typeof(Delegate).IsAssignableFrom(parameters[a].ParameterType)) ||
                                (parameterTypes[i] == null && !parameters[a].ParameterType.IsValueType) ||
                                parameters[a].ParameterType.IsAssignableFrom(parameterTypes[i]));
                 }
