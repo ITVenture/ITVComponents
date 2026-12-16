@@ -151,6 +151,29 @@ namespace ITVComponents.Scripting.CScript.Test
         }
 
         [TestMethod]
+        public void Operators_ComeWithTheirType()
+        {
+            // DateTime.op_GreaterThan: ohne Regel auf DateTime verboten, mit irgendeiner Freigabe fuer DateTime erlaubt,
+            // eine ausdrueckliche Regel auf dem Operator geht vor.
+            const string code = "t => t.When > t.When";
+            var greaterThan = typeof(DateTime).GetMethod("op_GreaterThan", new[] { typeof(DateTime), typeof(DateTime) });
+
+            var ex = Assert.ThrowsExactly<ScriptSecurityException>(() => NativeScriptHelper.CompileExpression<Func<DirectItem, bool>>(NewConfiguration(), "O", code,
+                NativeScriptMode.DirectOnly, ItemWhitelist().Lock()));
+            StringAssert.Contains(ex.Message, "op_GreaterThan");
+
+            var withDateTime = ItemWhitelist().WithTypeRestriction(typeof(DateTime), TypeAccessMode.InstanceMember, PolicyMode.Allow).Lock();
+            Assert.IsNotNull(NativeScriptHelper.CompileExpression<Func<DirectItem, bool>>(NewConfiguration(), "O", code, NativeScriptMode.DirectOnly, withDateTime));
+
+            var operatorDenied = ItemWhitelist()
+                .WithTypeRestriction(typeof(DateTime), TypeAccessMode.InstanceMember, PolicyMode.Allow)
+                .WithMethodAccessRestriction(greaterThan, PolicyMode.Deny)
+                .Lock();
+            Assert.ThrowsExactly<ScriptSecurityException>(() => NativeScriptHelper.CompileExpression<Func<DirectItem, bool>>(NewConfiguration(), "O", code,
+                NativeScriptMode.DirectOnly, operatorDenied));
+        }
+
+        [TestMethod]
         public void Policy_RequiresDirectTranslation()
         {
             Assert.ThrowsExactly<ArgumentException>(() => RunWithMode(NativeScriptMode.Compile, ItemWhitelist().Lock()));

@@ -12105,3 +12105,48 @@ Nichts. Die bisherigen Signaturen bleiben und bedeuten „ohne Policy“.
   **Zieltyp ein zweites Mal** statt des deklarierenden Typs (`if (targetType != X.DeclaringType) CheckAccess(targetType, …)`).
   Regeln auf dem deklarierenden Typ (z.B. der Klasse einer Erweiterungsmethode) greifen dort deshalb nicht. Das ist
   unverändert geblieben, weil eine Korrektur das Verhalten bestehender Policies ändert.
+
+
+## 159. Policy: Operatoren mit ihrem Typ, Erweiterungsklassen im Interpreter, Cache an den Zieltyp gebunden — **Verhaltensänderung für bestehende Policies**
+
+Erledigt die offenen Punkte aus §157.4 und §158.6.
+
+### 159.1 Operatoren kommen mit ihrem Typ (Direkt-Übersetzer)
+
+Benutzerdefinierte Operatoren und Umwandlungen (`op_GreaterThan`, `op_Implicit`, …) prüft der Übersetzer über
+`ScriptingPolicy.IsOperatorDeniedFor` (neu). Eine ausdrückliche Regel auf dem Operator entscheidet. Sonst ist er
+erlaubt, sobald sein deklarierender Typ für **irgendeine** Zugriffsart erlaubt ist (`ScriptingPolicy.IsTypeAllowed`,
+neu). Wer `DateTime` oder eine Entität freigibt, braucht keine Regel je Operator. Gibt es keine Freigabe des Typs, wird
+der Operator wie eine statische Methode geprüft.
+
+### 159.2 Interpreter prüft den deklarierenden Typ
+
+Die Prüfungen für Methoden, Properties, Felder und Events prüften bei abweichendem Zieltyp den Zieltyp ein zweites Mal
+statt des deklarierenden Typs. Jetzt gilt im Interpreter dieselbe Reihenfolge wie beim Übersetzen (§158.2): zuerst der
+deklarierende Typ (bei Erweiterungsmethoden als `StaticMethod`), dann der Laufzeittyp des Ziels (bei
+Erweiterungsmethoden als `Extension`), dann die Regel auf dem Member.
+
+Damit greifen Regeln auf der **Klasse einer Erweiterungsmethode**, z.B.
+`WithTypeRestriction(typeof(EntityFrameworkQueryableExtensions), TypeAccessMode.StaticMethod, PolicyMode.Deny)`.
+
+**Verhaltensänderung:** Regeln auf deklarierenden Typen und deren Assemblies greifen jetzt auch dort, wo sie bisher
+übergangen wurden. Eine Policy mit `PolicyMode.Deny`, die bisher nur die Zieltypen freigab, kann Aufrufe von Membern
+verlieren, die auf einer nicht freigegebenen Basisklasse oder in einer nicht freigegebenen Assembly deklariert sind.
+Eine ausdrückliche Regel auf dem Zieltyp oder dem Member geht weiterhin vor.
+
+### 159.3 Gespeicherte Aufrufe sind an den Zieltyp gebunden
+
+`LazyMethod`, `LazyIndexer` und `LazyConstructor` merken sich den Typ, für den sie geprüft wurden: den Laufzeittyp des
+Ziels bzw. bei statischen Aufrufen und Konstruktoren den Typ selbst (`ITargetBoundExecutor`, intern). Trifft der Knoten
+auf ein Ziel eines anderen Typs, nimmt er wieder den geprüften Weg. Das gilt auch, wenn die
+Kompatibilitätsprüfung mit `@@LAZYINVOKATIONSTATICBIND` umgangen wird. Ein für eine Basisklasse gespeicherter Aufruf
+läuft so nicht ungeprüft auf einer gesperrten abgeleiteten Klasse.
+
+### 159.4 Tests
+
+`InterpreterSecurityTest.RuleOnExtensionClassApplies`, `InlineCacheRechecksOnOtherTargetType` (mit und ohne
+STATICBIND), `DirectTranslationPolicyTest.Operators_ComeWithTheirType`. CScript-Tests 173/173.
+
+### 159.5 Was zu tun ist
+
+Bestehende Policies mit `PolicyMode.Deny` prüfen (siehe 159.2). Sonst nichts.

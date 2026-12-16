@@ -231,15 +231,55 @@ namespace ITVComponents.Scripting.CScript.Security
             return retVal == PolicyMode.Deny;
         }
 
+        /// <summary>
+        /// Checks a user-defined operator or conversion (op_Addition, op_Implicit, ...): it comes with its type. An explicit
+        /// rule on the operator decides; otherwise it is allowed when its declaring type is allowed for any kind of access,
+        /// so allowing a type (DateTime, decimal, an entity) does not need a rule per operator
+        /// </summary>
+        /// <param name="method">the operator method</param>
+        /// <returns>true when the policy denies the operator</returns>
+        public bool IsOperatorDeniedFor(MethodInfo method)
+        {
+            var restriction = restrictions.LastOrDefault(n =>
+                n is MethodAccessRestriction mr && mr.PolicyMode != PolicyMode.Default && Matches(mr.Method, method));
+            if (restriction != null)
+            {
+                return restriction.PolicyMode == PolicyMode.Deny;
+            }
+
+            if (method.DeclaringType != null && IsTypeAllowed(method.DeclaringType))
+            {
+                return false;
+            }
+
+            return IsDeniedFor(method, null, TypeAccessMode.StaticMethod);
+        }
+
+        /// <summary>
+        /// Gets whether a type is allowed for at least one kind of access
+        /// </summary>
+        public bool IsTypeAllowed(Type type)
+        {
+            return SingleTypeAccessModes.Any(m => CheckAccess(type, m, PolicyMode) != PolicyMode.Deny);
+        }
+
+        private static readonly TypeAccessMode[] SingleTypeAccessModes =
+        {
+            TypeAccessMode.Direct, TypeAccessMode.InstanceMethod, TypeAccessMode.InstanceMember, TypeAccessMode.StaticMethod,
+            TypeAccessMode.StaticMember, TypeAccessMode.Construct, TypeAccessMode.Extension, TypeAccessMode.InstanceEvent,
+            TypeAccessMode.StaticEvent
+        };
+
         public ScriptingPolicy Lock()
         {
             locked = true;
             return this;
         }
 
-        private PolicyMode CheckDeclaredAccess(Type declaringType, TypeAccessMode declaringMode, Type receiverType, TypeAccessMode receiverMode)
+        private PolicyMode CheckDeclaredAccess(Type declaringType, TypeAccessMode declaringMode, Type receiverType, TypeAccessMode receiverMode,
+            PolicyMode parentAccess = PolicyMode.Default)
         {
-            var retVal = PolicyMode;
+            var retVal = parentAccess == PolicyMode.Default ? PolicyMode : parentAccess;
             if (declaringType != null)
             {
                 retVal = CheckAccess(declaringType, declaringMode, retVal);
@@ -282,20 +322,8 @@ namespace ITVComponents.Scripting.CScript.Security
         private PolicyMode CheckAccess(EventInfo eventInfo, object target, bool isStatic,
             PolicyMode parentAccess = PolicyMode.Default)
         {
-            var retVal = parentAccess == PolicyMode.Default ? PolicyMode : parentAccess;
-            var targetType = target?.GetType() ?? eventInfo.DeclaringType;
-            if (targetType != null)
-            {
-                retVal = CheckAccess(targetType,
-                    isStatic ? TypeAccessMode.StaticEvent : TypeAccessMode.InstanceEvent, retVal);
-            }
-
-            if (targetType != eventInfo.DeclaringType)
-            {
-                retVal = CheckAccess(targetType,
-                    isStatic ? TypeAccessMode.StaticEvent : TypeAccessMode.InstanceEvent, retVal);
-            }
-
+            var mode = isStatic ? TypeAccessMode.StaticEvent : TypeAccessMode.InstanceEvent;
+            var retVal = CheckDeclaredAccess(eventInfo.DeclaringType, mode, target?.GetType(), mode, parentAccess);
             var restriction = restrictions.FirstOrDefault(n =>
                 n is EventAccessRestriction fr && fr.Event.Equals(eventInfo));
             var propertyMode = restriction?.PolicyMode ?? PolicyMode.Default;
@@ -305,20 +333,8 @@ namespace ITVComponents.Scripting.CScript.Security
         private PolicyMode CheckAccess(FieldInfo field, object target, FieldAccessMode accessMode, bool isStatic,
             PolicyMode parentAccess = PolicyMode.Default)
         {
-            var retVal = parentAccess == PolicyMode.Default ? PolicyMode : parentAccess;
-            var targetType = target?.GetType() ?? field.DeclaringType;
-            if (targetType != null)
-            {
-                retVal = CheckAccess(targetType,
-                    isStatic ? TypeAccessMode.StaticMember: TypeAccessMode.InstanceMember, retVal);
-            }
-
-            if (targetType != field.DeclaringType)
-            {
-                retVal = CheckAccess(targetType, 
-                    isStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember, retVal);
-            }
-
+            var mode = isStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember;
+            var retVal = CheckDeclaredAccess(field.DeclaringType, mode, target?.GetType(), mode, parentAccess);
             var restriction = restrictions.FirstOrDefault(n =>
                 n is FieldAccessRestriction fr && Matches(fr.Field, field) &&
                 (fr.AccessMode & accessMode) != 0);
@@ -329,20 +345,8 @@ namespace ITVComponents.Scripting.CScript.Security
         private PolicyMode CheckAccess(PropertyInfo property, object target, PropertyAccessMode accessMode, bool isStatic,
             PolicyMode parentAccess = PolicyMode.Default)
         {
-            var retVal = parentAccess == PolicyMode.Default ? PolicyMode : parentAccess;
-            var targetType = target?.GetType() ?? property.DeclaringType;
-            if (targetType != null)
-            {
-                retVal = CheckAccess(targetType,
-                    isStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember, retVal);
-            }
-
-            if (targetType != property.DeclaringType)
-            {
-                retVal = CheckAccess(targetType,
-                    isStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember, retVal);
-            }
-
+            var mode = isStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember;
+            var retVal = CheckDeclaredAccess(property.DeclaringType, mode, target?.GetType(), mode, parentAccess);
             var restriction = restrictions.FirstOrDefault(n =>
                 n is PropertyAccessRestriction pr && Matches(pr.Property, property) &&
                 (pr.AccessMode & accessMode) != 0);
@@ -350,23 +354,17 @@ namespace ITVComponents.Scripting.CScript.Security
             return CheckAccess(retVal, propertyMode);
         }
 
+        /// <remarks>
+        /// target is the instance, for an extension method its first argument (then isStatic is true), null for a static
+        /// call. The declaring type is checked first (for an extension method as StaticMethod, so rules on the class of
+        /// the extension method apply), then the runtime type of the target, then the rules on the method
+        /// </remarks>
         private PolicyMode CheckAccess(MethodInfo method, object target, bool isStatic,
             PolicyMode parentAccess = PolicyMode.Default)
         {
-            var retVal = parentAccess == PolicyMode.Default ? PolicyMode : parentAccess;
-            var targetType = target?.GetType() ?? method.DeclaringType;
-            if (targetType != null)
-            {
-                retVal = CheckAccess(targetType,
-                    target == null ? TypeAccessMode.StaticMethod :
-                    isStatic ? TypeAccessMode.Extension : TypeAccessMode.InstanceMethod, retVal);
-            }
-
-            if (targetType != method.DeclaringType)
-            {
-                retVal = CheckAccess(targetType, TypeAccessMode.StaticMethod, retVal);
-            }
-
+            var mode = target == null ? TypeAccessMode.StaticMethod : isStatic ? TypeAccessMode.Extension : TypeAccessMode.InstanceMethod;
+            var declaringMode = mode == TypeAccessMode.Extension ? TypeAccessMode.StaticMethod : mode;
+            var retVal = CheckDeclaredAccess(method.DeclaringType, declaringMode, target?.GetType(), mode, parentAccess);
             var restriction = this.restrictions.LastOrDefault(n =>
                 n is MethodAccessRestriction mr && Matches(mr.Method, method) && mr.PolicyMode != PolicyMode.Default);
             var methodMode = restriction?.PolicyMode??PolicyMode.Default;

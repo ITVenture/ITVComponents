@@ -8,20 +8,37 @@ using ITVComponents.Scripting.CScript.Security;
 
 namespace ITVComponents.Scripting.CScript.Optimization.LazyExecutors
 {
-    internal abstract class LazyInvoke:IExecutor
+    internal abstract class LazyInvoke:IExecutor, ITargetBoundExecutor
     {
         protected readonly Type[] types;
 
         protected readonly bool lastParams;
 
-        public LazyInvoke(Type[] types, bool lastParams, ScriptingPolicy policy)
+        private readonly Type boundTo;
+
+        public LazyInvoke(Type[] types, bool lastParams, ScriptingPolicy policy, object target)
         {
             this.types = types;
             this.lastParams = lastParams;
             Policy = policy;
+            boundTo = BindingOf(target);
         }
 
         public ScriptingPolicy Policy { get; }
+
+        /// <inheritdoc/>
+        public bool IsBoundTo(object value)
+        {
+            return BindingOf(value) == boundTo;
+        }
+
+        /// <summary>
+        /// The type the policy checked against: a Type for static calls and constructors, otherwise the runtime type of the target
+        /// </summary>
+        private static Type BindingOf(object target)
+        {
+            return target as Type ?? target?.GetType();
+        }
 
         public abstract bool CanExecute(object value, ScriptValue[] arguments);
 

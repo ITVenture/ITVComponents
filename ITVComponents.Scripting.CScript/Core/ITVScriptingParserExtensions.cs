@@ -44,6 +44,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
@@ -71,6 +72,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
@@ -98,6 +100,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
@@ -125,6 +128,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
@@ -152,6 +156,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
@@ -179,6 +184,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
@@ -206,6 +212,7 @@ namespace ITVComponents.Scripting.CScript.Core
             public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
                 return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
+                       (preferredExecutor is not ITargetBoundExecutor bound || bound.IsBoundTo(value)) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 

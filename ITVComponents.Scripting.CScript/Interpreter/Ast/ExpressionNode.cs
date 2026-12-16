@@ -63,13 +63,15 @@ namespace ITVComponents.Scripting.CScript.Ast
         }
 
         /// <summary>
-        /// Ein gespeicherter Executor gilt nur unter der Policy-Instanz, unter der er geprueft wurde.
+        /// Ein gespeicherter Executor gilt nur unter der Policy-Instanz, unter der er geprueft wurde, und nur fuer
+        /// ein Ziel desselben Typs - auch wenn die Kompatibilitaetspruefung umgangen wird.
         /// </summary>
         private static bool IsUsable(IExecutor executor, object value, ScriptValue[] arguments,
             bool bypassCompatibilityCheck, ScriptingPolicy policy)
         {
             return executor != null
                    && ReferenceEquals(executor.Policy, policy)
+                   && (executor is not ITargetBoundExecutor bound || bound.IsBoundTo(value))
                    && (bypassCompatibilityCheck || executor.CanExecute(value, arguments));
         }
 

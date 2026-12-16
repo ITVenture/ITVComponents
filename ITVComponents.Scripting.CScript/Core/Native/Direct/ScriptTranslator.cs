@@ -267,6 +267,17 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                 }
             }
 
+            /// <summary>
+            /// Operators and conversions come with their type: see <see cref="ScriptingPolicy.IsOperatorDeniedFor"/>
+            /// </summary>
+            private void DemandOperator(MethodInfo method)
+            {
+                if (policy != null && method != null && policy.IsOperatorDeniedFor(method))
+                {
+                    throw Denied($"the operator {method.DeclaringType}.{method.Name}");
+                }
+            }
+
             private void DemandProperty(PropertyInfo property, Type receiverType, IOperation reference)
             {
                 if (policy == null)
@@ -806,14 +817,14 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                                        ?? target.GetMethods(BindingFlags.Public | BindingFlags.Static).FirstOrDefault(m => m.Name == "op_Implicit" && m.ReturnType == target
                                            && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType.IsAssignableFrom(operand.Type))
                                        ?? throw new NotTranslatableException($"the conversion of {operand.Type} to {target}");
-                    DemandMethod(spanOperator, null, TypeAccessMode.StaticMethod);
+                    DemandOperator(spanOperator);
                     return LinqExpression.Call(spanOperator, ConvertTo(operand, spanOperator.GetParameters()[0].ParameterType));
                 }
 
                 if (conversion.Conversion.IsUserDefined)
                 {
                     var method = (MethodInfo)resolver.GetMethod(conversion.Conversion.MethodSymbol);
-                    DemandMethod(method, null, TypeAccessMode.StaticMethod);
+                    DemandOperator(method);
                     return conversion.IsChecked ? LinqExpression.ConvertChecked(operand, target, method) : LinqExpression.Convert(operand, target, method);
                 }
 
@@ -919,7 +930,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             private LinqExpression Binary(BinaryOperatorKind kind, LinqExpression left, LinqExpression right, IMethodSymbol operatorMethod, bool isChecked, ITypeSymbol resultType)
             {
                 var method = operatorMethod != null ? (MethodInfo)resolver.GetMethod(operatorMethod) : null;
-                DemandMethod(method, null, TypeAccessMode.StaticMethod);
+                DemandOperator(method);
                 if (method == null && kind == BinaryOperatorKind.Add && (left.Type == typeof(string) || right.Type == typeof(string)))
                 {
                     // string concatenation, as the C# compiler builds it for expression trees
@@ -1001,7 +1012,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             {
                 var operand = Expr(unary.Operand);
                 var method = unary.OperatorMethod != null ? (MethodInfo)resolver.GetMethod(unary.OperatorMethod) : null;
-                DemandMethod(method, null, TypeAccessMode.StaticMethod);
+                DemandOperator(method);
                 return unary.OperatorKind switch
                 {
                     UnaryOperatorKind.Not => LinqExpression.Not(operand, method),

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using ITVComponents.DataAccess;
 using ITVComponents.Scripting.CScript.Core;
+using ITVComponents.Scripting.CScript.Core.Methods;
 using ITVComponents.Scripting.CScript.Exceptions;
 using ITVComponents.Scripting.CScript;
 using ITVComponents.Scripting.CScript.Security;
@@ -230,9 +231,65 @@ namespace ITVComponents.Scripting.CScript.Test
                 "Ohne Sperre muss derselbe Baum danach wieder laufen.");
         }
 
+        /// <summary>
+        /// Eine Regel auf der Klasse einer Erweiterungsmethode greift. Frueher prueften die Policy-Methoden bei
+        /// abweichendem Zieltyp den Zieltyp ein zweites Mal statt des deklarierenden Typs.
+        /// </summary>
+        [TestMethod]
+        public void RuleOnExtensionClassApplies()
+        {
+            ExtensionMethod.RegisterAllMethods(typeof(PolicyTestExtensions));
+            var vars = new Dictionary<string, object> { { "x", "a" } };
+
+            Assert.AreEqual("A!", ScriptInterpreter.Parse("x.PolicyShout()", Copy(vars)));
+
+            var denied = ScriptingPolicy.Default
+                .WithTypeRestriction(typeof(PolicyTestExtensions), TypeAccessMode.StaticMethod, PolicyMode.Deny);
+            AssertDenied("x.PolicyShout()", vars, denied);
+
+            // Whitelist: nur die Erweiterungsklasse freigegeben, der Empfaenger string hat keine Regel.
+            var whitelist = new ScriptingPolicy { PolicyMode = PolicyMode.Deny }
+                .WithTypeRestriction(typeof(PolicyTestExtensions), TypeAccessMode.StaticMethod, PolicyMode.Allow);
+            Assert.AreEqual("A!", ScriptInterpreter.Parse("x.PolicyShout()", Copy(vars), policy: whitelist));
+        }
+
+        /// <summary>
+        /// Ein gespeicherter Methodenaufruf darf nicht ungeprueft auf ein Ziel eines anderen Typs treffen - auch nicht
+        /// mit umgangener Kompatibilitaetspruefung (@@LAZYINVOKATIONSTATICBIND).
+        /// </summary>
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void InlineCacheRechecksOnOtherTargetType(bool staticBind)
+        {
+            var vars = new Dictionary<string, object> { { "items", new object[] { new PolicyBase(), new PolicyDerived() } } };
+            var denied = ScriptingPolicy.Default
+                .WithTypeRestriction(typeof(PolicyDerived), TypeAccessMode.InstanceMethod, PolicyMode.Deny);
+            string script = "\"@@LAZYINVOKATION ON\"; " + (staticBind ? "\"@@LAZYINVOKATIONSTATICBIND ON\"; " : "")
+                            + "s=0; foreach(i in items) { s=s+i.Value(); } return s;";
+
+            Assert.AreEqual(2, ScriptInterpreter.ParseBlock(script, Copy(vars)));
+            Assert.ThrowsExactly<ScriptSecurityException>(() => ScriptInterpreter.ParseBlock(script, Copy(vars), policy: denied),
+                "Der fuer PolicyBase gespeicherte Aufruf darf fuer PolicyDerived nicht ungeprueft laufen.");
+        }
+
         private static Dictionary<string, object> Copy(IDictionary<string, object> variables)
         {
             return new Dictionary<string, object>(variables);
         }
+    }
+
+    public class PolicyBase
+    {
+        public int Value() => 1;
+    }
+
+    public class PolicyDerived : PolicyBase
+    {
+    }
+
+    public static class PolicyTestExtensions
+    {
+        public static string PolicyShout(this string value) => value.ToUpperInvariant() + "!";
     }
 }

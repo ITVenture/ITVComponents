@@ -12,7 +12,7 @@ namespace ITVComponents.Scripting.CScript.Optimization.LazyExecutors
     {
         private ConstructorInfo constructor;
 
-        public LazyConstructor(ConstructorInfo constructor, bool lastParams, ScriptingPolicy policy) : base((from c in constructor.GetParameters() select c.ParameterType).ToArray(), lastParams, policy) {
+        public LazyConstructor(ConstructorInfo constructor, bool lastParams, ScriptingPolicy policy, object target) : base((from c in constructor.GetParameters() select c.ParameterType).ToArray(), lastParams, policy, target) {
             this.constructor = constructor;
         }
 

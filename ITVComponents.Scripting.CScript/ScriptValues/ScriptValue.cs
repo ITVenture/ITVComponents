@@ -169,7 +169,7 @@ namespace ITVComponents.Scripting.CScript.ScriptValues
 
                     if (creator != null)
                     {
-                        creator.SetPreferredExecutor(new LazyIndexer(pi,parameters.Length != args.Length, policy));
+                        creator.SetPreferredExecutor(new LazyIndexer(pi,parameters.Length != args.Length, policy, Value));
                     }
 
                     return pi.GetValue(tmpValue, args);
@@ -315,7 +315,7 @@ namespace ITVComponents.Scripting.CScript.ScriptValues
                 var writeBacks = MethodHelper.GetWritebacks(method, args, a.Sequence);
                 if (creator != null)
                 {
-                    creator.SetPreferredExecutor(new LazyMethod(method, tmpStatic, !tmpStatic && isStatic, args.Length != a.Sequence.Length, policy));
+                    creator.SetPreferredExecutor(new LazyMethod(method, tmpStatic, !tmpStatic && isStatic, args.Length != a.Sequence.Length, policy, Value));
                 }
 #if UseDelegates
                 if (target != null)
@@ -398,7 +398,7 @@ namespace ITVComponents.Scripting.CScript.ScriptValues
 
                 if (creator != null)
                 {
-                    creator.SetPreferredExecutor(new LazyConstructor(constructor, args.Length != a.Length, policy));
+                    creator.SetPreferredExecutor(new LazyConstructor(constructor, args.Length != a.Length, policy, Value));
                 }
 
                 return constructor.Invoke(args);

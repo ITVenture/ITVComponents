@@ -12,7 +12,7 @@ namespace ITVComponents.Scripting.CScript.Optimization.LazyExecutors
     {
         private PropertyInfo indexProperty;
 
-        public LazyIndexer(PropertyInfo indexProperty, bool lastParams, ScriptingPolicy policy):base((from t in indexProperty.GetIndexParameters() select t.ParameterType).ToArray(), lastParams, policy)
+        public LazyIndexer(PropertyInfo indexProperty, bool lastParams, ScriptingPolicy policy, object target):base((from t in indexProperty.GetIndexParameters() select t.ParameterType).ToArray(), lastParams, policy, target)
         {
             this.indexProperty = indexProperty;
         }

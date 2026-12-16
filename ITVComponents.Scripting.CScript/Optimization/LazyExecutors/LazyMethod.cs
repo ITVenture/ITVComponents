@@ -15,7 +15,7 @@ namespace ITVComponents.Scripting.CScript.Optimization.LazyExecutors
         private readonly bool isStatic;
         private readonly bool isExtension;
         private readonly bool hasRef;
-        internal LazyMethod(MethodInfo method, bool isStatic, bool isExtension, bool lastParams, ScriptingPolicy policy) : base((from t in method.GetParameters() select t.ParameterType).ToArray(), lastParams, policy)
+        internal LazyMethod(MethodInfo method, bool isStatic, bool isExtension, bool lastParams, ScriptingPolicy policy, object target) : base((from t in method.GetParameters() select t.ParameterType).ToArray(), lastParams, policy, target)
         {
             this.method = method;
             this.isStatic = isStatic;
