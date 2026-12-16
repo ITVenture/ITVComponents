@@ -11827,3 +11827,69 @@ services.AddModuleDataBackplane();                              // NotifyModuleD
     mehrfach an.
 - Die Zustellung ist „best effort“. Geht eine Nachricht verloren, bleibt ein Wert bis zur nächsten Änderung veraltet,
   oder bis die Lebensdauer der Puffer abläuft. Kaputt geht dabei nichts.
+
+## 154. Native Skripte geben ihren Speicher wieder frei — **kein Schema-Change; BREAKING nur für direkte Nutzer von `NativeConfiguration.GetOrAddScript`; Verhaltensänderung im Puffer**
+
+### 154.1 Was falsch war
+
+Jede Kompilierung über `NativeScriptHelper` (Diagnose-Abfragen, Fremdschlüssel-Abfragen, CScript-`<native>`-Blöcke,
+`LinqFilter` im EFRepo) erzeugte eine Assembly, die bis zum Prozessende geladen blieb (vgl. §99.3). Auch
+`ResetNativeScripts` gab nichts frei. Zusätzlich hielt der C#-Laufzeit-Binder (`Microsoft.CSharp`, also alles, was
+über `dynamic` läuft) jedes Skript dauerhaft fest: Er trägt die Skriptklasse als Aufrufkontext in seine internen
+Symboltabellen ein und entfernt sie dort nie. Der Speicher wuchs deshalb mit jeder geänderten Fassung einer Abfrage.
+
+### 154.2 Was jetzt gilt
+
+- **Entladbar:** Jedes Skript wird in einen eigenen, entladbaren `AssemblyLoadContext` geladen
+  (`Core.Native.Collectible`). Fällt es aus dem Puffer, wird es entladen, sobald kein Lauf mehr darin steckt.
+- **Obergrenze:** Der Puffer hält je Konfiguration höchstens `NativeConfiguration.DefaultCapacity` (512) Skripte und
+  verdrängt das am längsten nicht benutzte. Anpassen mit `NativeScriptHelper.SetCacheCapacity(configuration, n)`,
+  Stand abfragen mit `NativeScriptHelper.GetCacheStatistics(configuration)`.
+- **`Global.X` typisiert:** `RunLinqQuery` schreibt beim Kompilieren jeden lesenden Zugriff `Global.X` auf den
+  Laufzeittyp des übergebenen Werts um (`((T)GetGlobalArgument("X"))`). Ist dieser Typ nicht benennbar (intern, privat,
+  anonym) oder ist der Wert `null`, wird der Typ genommen, in den das Skript den Wert umwandelt
+  (`IServiceProvider Services = Global.Services;`). Solche Skripte brauchen den Laufzeit-Binder nicht mehr.
+  - Dasselbe Skript mit anderen Argumenttypen ist eine eigene Variante im Puffer. Ein geänderter Text unter demselben
+    Label ersetzt alle Varianten.
+  - `dynamic` bleibt in diesen Fällen: Werte, die selbst dynamisch sind (`ExpandoObject`, CScript-Objekt- und
+    Funktionsliterale), Namen, die das Skript schreibt oder aufruft, und Skripte, die `Global` als Ganzes benutzen
+    (casten, weiterreichen, indizieren).
+  - Kompiliert die umgeschriebene Fassung nicht, läuft das Original unverändert. Im Log steht dann eine
+    `Report`-Zeile „… does not compile with typed Global-reads …“ mit dem Compilerfehler.
+- **Bereinigen bei `dynamic`:** Wo `dynamic` bleibt, entfernt `DynamicBinderPurge` die Einträge entladener Skripte
+  aus den internen Tabellen von `Microsoft.CSharp` (per Reflection, unter der Sperre des Binders). Fehlt dort ein
+  erwartetes Mitglied, schaltet sich das Bereinigen mit einer Warnung ab. Die Skripte laufen dann weiter, bleiben aber
+  wie bisher im Speicher.
+- **Wachhund:** Einmal pro Minute prüft `CollectibleScriptWatchdog`, ob entladene Skripte wirklich frei sind. Hängt
+  eines nach zwei vollen Garbage Collections noch, kommt einmal die Warnung „The code of script … is still loaded
+  after it was retired“. Ein Objekt aus dem Skript (z.B. ein anonymer Typ im Ergebnis), das der Aufrufer noch hält,
+  hält auch das Skript – das ist richtig so und vergeht, sobald es losgelassen wird.
+- **Versionsprüfung:** Das Bereinigen kennt die internen Tabellen von `Microsoft.CSharp` aus einer geprüften Version
+  (`DynamicBinderPurge.VerifiedBinderVersions`, derzeit `10.0.1626.57010` = .NET 10.0.16). Mit einer anderen Version
+  läuft es weiter, solange alles Erwartete da ist, meldet aber einmal eine Warnung
+  „Microsoft.CSharp … has not been checked against the purge …“. Der Test `BinderVersionIsVerified` wird nach einem
+  Runtime-Update rot. Dann die Tabellen neu vergleichen (`Microsoft.CSharp.dll` mit ilspycmd dekompilieren) und die
+  Version eintragen.
+- **Zu kleiner Puffer:** Fallen Skripte aus dem Puffer, bevor sie laufen konnten (mehr gleichzeitig benutzte Skripte
+  als Plätze), werden sie privat kompiliert, ausgeführt und gleich wieder entladen. Je Konfiguration kommt höchstens
+  einmal pro Minute die Warnung „… leave the cache before they can run …“.
+
+### 154.3 Kosten
+
+- Die erste Kompilierung eines Skripts (bzw. einer Variante) wird etwas teurer, weil sie zusätzlich die
+  `Global`-Zugriffe analysiert. Analyse und Ausgabe laufen auf derselben Compilation. Läufe aus dem Puffer sind nicht
+  betroffen.
+- Optionale Parameter einer Diagnose-Abfrage, die mal `null` und mal gesetzt sind, ergeben je Kombination eine
+  eigene Variante.
+
+### 154.4 Für eigenen Code
+
+- **Nichts anzupassen**, wer nur `NativeScriptHelper` benutzt (`RunLinqQuery`, `RunCustomCode`, `CompileExpression`,
+  `ResetNativeScripts`). Die Signaturen sind unverändert.
+- **BREAKING:** `NativeConfiguration.GetOrAddScript` nimmt jetzt `Lazy<ICollectibleScript>` statt
+  `Lazy<ScriptRunner<object>>`. Es gibt eine Überladung mit Variante (`GetOrAddScript(label, hash, variant, lazy)`).
+  `LambdaHolder` und die internen Eigenschaften `AssemblyLoader`, `Scripts` und `ExpressionBuilders` sind entfallen.
+- Ein Ergebnis eines Skripts lange zu halten, ist erlaubt, hält aber das Skript im Speicher. Wo das auffällt, nennt
+  der Wachhund das Skript im Log.
+- Beim Testen im Host lohnt ein Blick ins Log auf die drei Meldungen „still loaded after it was retired“,
+  „leave the cache before they can run“ und „does not compile with typed Global-reads“.

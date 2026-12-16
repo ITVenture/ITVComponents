@@ -26,16 +26,14 @@ using Microsoft.CSharp;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
 using Microsoft.CodeAnalysis.Scripting;
+using ITVComponents.Scripting.CScript.Core.Native.Collectible;
 
 namespace ITVComponents.Scripting.CScript.Core.Native
 {
     public static class NativeScriptHelper
     {
         private static readonly ConcurrentDictionary<string, NativeConfiguration> configurations = new ConcurrentDictionary<string, NativeConfiguration>();
-        //private static readonly ConcurrentDictionary<string, Lazy<ScriptRunner<object>>> roslynScripts = new ConcurrentDictionary<string, Lazy<ScriptRunner<object>>>();
-        private static object initializationLock = new object();
-        /*private static InteractiveAssemblyLoader loader;
-        private static DateTime loaderInitializationTime;*/
+        private static readonly ConcurrentDictionary<string, long> lastCacheWarnings = new ConcurrentDictionary<string, long>();
 
         /// <summary>
         /// Adds a reference to a specific Assembly. You can either specify the assembly with path, Name (i.e. System.dll) or with its AssemblyName 
@@ -151,6 +149,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// Runs and compiles a linq-query
         /// </summary>
         /// <param name="configuration">the configuration that is used for compiling the provided linq-query</param>
+        /// <param name="label">the label of the script: a changed text under the same label replaces the previous version. May be null</param>
         /// <param name="expression">the expression to run on the target object</param>
         /// <param name="arguments">arguments for the query. each property of the given object will lead to a parameter of the resulting method</param>
         /// <param name="serviceProvider">optional service-provider the script may resolve services from through <c>Inject&lt;T&gt;()</c>. Pass a scope, not the root provider, or scoped services stay unreachable</param>
@@ -159,32 +158,6 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
-            var roslynScript = cfg.GetOrAddScript(label, roslynHash, new Lazy<ScriptRunner<object>>(() =>
-            {
-                ScriptOptions scriptoptions;
-                lock (cfg)
-                {
-                    if (cfg.AutoReferences)
-                    {
-                        ApplyAutoRef(cfg, arguments.Values, false);
-                    }
-
-                    scriptoptions = ScriptOptions.Default
-                        .WithImports(cfg.Usings.Union(new[] { "System", "System.Linq", "System.Collections.Generic" }))
-                        .WithReferences(
-                            new[]
-                            {
-                                typeof(FileStyleUriParser).Assembly, typeof(Action).Assembly,
-                                AssemblyResolver.FindAssemblyByName("System.Linq"),
-                                AssemblyResolver.FindAssemblyByName("Microsoft.CSharp")
-                            }.Union(from t in cfg.References select AssemblyResolver.FindAssemblyByName(t)).ToArray())
-                        .WithOptimizationLevel(OptimizationLevel.Release);
-                }
-                //var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), Loader);
-                var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), cfg.AssemblyLoader);
-                retVal.Compile();
-                return retVal.CreateDelegate();
-            }));
             var dic = new ExpandoObject();
             var idic = dic as IDictionary<string, object>;
             foreach (var argument in arguments)
@@ -192,13 +165,27 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                 idic[argument.Key] = argument.Value;
             }
 
-            return AsyncHelpers.RunSync(() => roslynScript.Value(new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider }));
+            var globals = new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider };
+            string variant = Variant(expression, idic);
+            return RunCompiled(configuration, compile => cfg.GetOrAddScript(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
+            {
+                lock (cfg)
+                {
+                    if (cfg.AutoReferences)
+                    {
+                        ApplyAutoRef(cfg, arguments.Values, false);
+                    }
+                }
+
+                return CompileWithTypedGlobals(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic);
+            }, globals);
         }
 
         /// <summary>
         /// Runs and compiles a linq-query
         /// </summary>
         /// <param name="configuration">the configuration that is used for compiling the provided linq-query</param>
+        /// <param name="label">the label of the script: a changed text under the same label replaces the previous version. May be null</param>
         /// <param name="target">the target object on which to run the query</param>
         /// <param name="nameOfTarget">the name of the parameter holding the target-object</param>
         /// <param name="expression">the expression to run on the target object</param>
@@ -209,34 +196,6 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
-            var roslynScript = cfg.GetOrAddScript(label, roslynHash, new Lazy<ScriptRunner<object>>(() =>
-            {
-                ScriptOptions scriptoptions;
-                lock (cfg)
-                {
-                    if (cfg.AutoReferences)
-                    {
-                        ApplyAutoRef(cfg, arguments.Values, false);
-                        ApplyAutoRef(cfg, new[] { target }, true);
-                    }
-
-                    scriptoptions = ScriptOptions.Default
-                        .WithImports(cfg.Usings.Union(new[] { "System", "System.Linq", "System.Collections.Generic" }))
-                        .WithReferences(
-                            new[]
-                            {
-                                typeof(FileStyleUriParser).Assembly, typeof(Action).Assembly,
-                                AssemblyResolver.FindAssemblyByName("System.Linq"),
-                                AssemblyResolver.FindAssemblyByName("Microsoft.CSharp")
-                            }.Union(from t in cfg.References select AssemblyResolver.FindAssemblyByName(t)).ToArray())
-                        .WithOptimizationLevel(OptimizationLevel.Release);
-                }
-
-                //var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), Loader);
-                var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), cfg.AssemblyLoader);
-                retVal.Compile();
-                return retVal.CreateDelegate();
-            }));
             var dic = new ExpandoObject();
             var idic = dic as IDictionary<string, object>;
             idic[nameOfTarget] = target;
@@ -245,42 +204,39 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                 idic[argument.Key] = argument.Value;
             }
 
-            return AsyncHelpers.RunSync(() => roslynScript.Value(new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider }));
+            var globals = new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider };
+            string variant = Variant(expression, idic);
+            return RunCompiled(configuration, compile => cfg.GetOrAddScript(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
+            {
+                lock (cfg)
+                {
+                    if (cfg.AutoReferences)
+                    {
+                        ApplyAutoRef(cfg, arguments.Values, false);
+                        ApplyAutoRef(cfg, new[] { target }, true);
+                    }
+                }
+
+                return CompileWithTypedGlobals(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic);
+            }, globals);
         }
 
         public static T RunCustomCode<T, TInput>(string configuration, TInput target, string label, string expression)
         {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
-            var roslynScript = cfg.GetOrAddScript($"#{label}", roslynHash, new Lazy<ScriptRunner<object>>(() =>
+            return (T)RunCompiled(configuration, compile => cfg.GetOrAddScript($"#{label}", roslynHash, new Lazy<ICollectibleScript>(compile)), () =>
             {
-                ScriptOptions scriptoptions;
                 lock (cfg)
                 {
                     if (cfg.AutoReferences)
                     {
                         ApplyAutoRef(cfg, new object[] { target }, true);
                     }
-
-                    scriptoptions = ScriptOptions.Default
-                        .WithImports(cfg.Usings.Union(new[] { "System", "System.Linq", "System.Collections.Generic" }))
-                        .WithReferences(
-                            new[]
-                            {
-                                typeof(FileStyleUriParser).Assembly, typeof(Action).Assembly,
-                                AssemblyResolver.FindAssemblyByName("System.Linq"),
-                                AssemblyResolver.FindAssemblyByName("Microsoft.CSharp")
-                            }.Union(from t in cfg.References select AssemblyResolver.FindAssemblyByName(t)).ToArray())
-                        .WithOptimizationLevel(OptimizationLevel.Release);
                 }
 
-                //var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), Loader);
-                var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), cfg.AssemblyLoader);
-                retVal.Compile();
-                return retVal.CreateDelegate();
-            }));
-
-            return (T)AsyncHelpers.RunSync(() => roslynScript.Value(target));
+                return CollectibleScript<object>.Compile(expression, BuildOptions(cfg), typeof(NativeScriptObjectHelper), Describe(configuration, $"#{label}", roslynHash));
+            }, target);
         }
 
         /// <summary>
@@ -288,89 +244,169 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// </summary>
         /// <typeparam name="T">the expected expression-type</typeparam>
         /// <param name="configuration">the configuration name to use for the given expression</param>
+        /// <param name="label">the label of the expression: a changed text under the same label replaces the previous version. May be null</param>
         /// <param name="expression">the expression as string</param>
         /// <returns>an Expression object</returns>
         public static Expression<T> CompileExpression<T>(string configuration, string label, string expression)
         {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
-            var roslynScript = cfg.GetOrAddExpressionBuilder(label, roslynHash, new Lazy<LambdaHolder>(() =>
+            return (Expression<T>)RunCompiled(configuration, compile => cfg.GetOrAddExpressionBuilder(label, roslynHash, new Lazy<ICollectibleScript>(compile)), () =>
             {
-                ScriptOptions scriptoptions;
                 lock (cfg)
                 {
                     if (cfg.AutoReferences)
                     {
                         ApplyAutoRef(cfg, typeof(T), true);
                     }
-
-                    scriptoptions = ScriptOptions.Default
-                        .WithImports(cfg.Usings.Union(new[] { "System", "System.Linq", "System.Collections.Generic" }))
-                        .WithReferences(
-                            new[]
-                            {
-                                typeof(FileStyleUriParser).Assembly, typeof(Action).Assembly,
-                                AssemblyResolver.FindAssemblyByName("System.Linq"),
-                                AssemblyResolver.FindAssemblyByName("Microsoft.CSharp")
-                            }.Union(from t in cfg.References select AssemblyResolver.FindAssemblyByName(t)).ToArray())
-                        .WithOptimizationLevel(OptimizationLevel.Release);
                 }
 
-                //var retVal = CSharpScript.Create(expression, scriptoptions, typeof(NativeScriptObjectHelper), Loader);
-                var retVal = CSharpScript.Create<Expression<T>>(expression, scriptoptions,null, cfg.AssemblyLoader);
-                retVal.Compile();
-                return new LambdaHolder(retVal.CreateDelegate());
-            }));
-
-            return roslynScript.Value.Invoke<Expression<T>>();
+                return CollectibleScript<Expression<T>>.Compile(expression, BuildOptions(cfg), null, Describe(configuration, label, roslynHash));
+            }, null);
         }
 
-        /*private static InteractiveAssemblyLoader Loader
+        /// <summary>
+        /// Gets the statistics of one configuration, to observe the memory taken by compiled scripts
+        /// </summary>
+        /// <param name="configuration">the configuration name</param>
+        /// <returns>the numbers of cached scripts and expression builders, or null when the configuration is unknown</returns>
+        public static (int Scripts, int ExpressionBuilders)? GetCacheStatistics(string configuration)
         {
-            get
+            return configurations.TryGetValue(configuration, out var cfg)
+                ? (cfg.CachedScripts, cfg.CachedExpressionBuilders)
+                : null;
+        }
+
+        /// <summary>
+        /// Sets how many compiled scripts (and, separately, expression builders) a configuration keeps at most
+        /// </summary>
+        /// <param name="configuration">the configuration name</param>
+        /// <param name="capacity">the maximum number of cached entries</param>
+        public static void SetCacheCapacity(string configuration, int capacity)
+        {
+            configurations.GetOrAdd(configuration, new NativeConfiguration()).Capacity = capacity;
+        }
+
+        /// <summary>
+        /// Runs a cached script. A script that leaves the cache between the lookup and its start refuses to run; the
+        /// next lookup then compiles it anew. When the cache is too small for the scripts in use, that can repeat -
+        /// after the second miss the script runs once on a private compilation, so every call completes
+        /// </summary>
+        /// <param name="configuration">the configuration, for the log</param>
+        /// <param name="lookup">gets the cached entry, compiling through the given function when it is missing</param>
+        /// <param name="compile">compiles the script</param>
+        /// <param name="globals">the globals-object of the script</param>
+        /// <returns>the value the script yields</returns>
+        private static object RunCompiled(string configuration, Func<Func<ICollectibleScript>, Lazy<ICollectibleScript>> lookup, Func<ICollectibleScript> compile, object globals)
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var retVal = loader;
-                if (loader == null)
+                if (lookup(compile).Value.TryRun(globals, out var retVal))
                 {
-                    lock (initializationLock)
-                    {
-                        if (loader == null)
-                        {
-                            loader = new InteractiveAssemblyLoader();
-                            loaderInitializationTime = DateTime.Now;
-                        }
-                    }
+                    return retVal;
                 }
-                /*else
-                {
-                    var diff = DateTime.Now.Subtract(loaderInitializationTime);
-                    if (diff.TotalMinutes > 10)
-                    {
-                        lock (initializationLock)
-                        {
-                            diff = DateTime.Now.Subtract(loaderInitializationTime);
-                            if (diff.TotalMinutes > 10)
-                            {
-                                var scripts = roslynScripts.ToArray();
-                                foreach (var sc in scripts)
-                                {
-                                    if (sc.Value.IsValueCreated)
-                                    {
-                                        roslynScripts.TryRemove(sc.Key, out _);
-                                    }
-                                }
-                            }
-
-                            loader.Dispose();
-                            loader = null;
-                            retVal = Loader;
-                        }
-                    }
-                }*/
-
-                /*return retVal;
             }
-        }*/
+
+            WarnCacheTooSmall(configuration);
+            var privateScript = compile();
+            try
+            {
+                if (!privateScript.TryRun(globals, out var retVal))
+                {
+                    throw new InvalidOperationException($"The private compilation of script {privateScript.Description} refused to run.");
+                }
+
+                return retVal;
+            }
+            finally
+            {
+                privateScript.Retire();
+            }
+        }
+
+        /// <summary>
+        /// Says, at most once a minute per configuration, that scripts leave the cache before they can run
+        /// </summary>
+        private static void WarnCacheTooSmall(string configuration)
+        {
+            long now = Environment.TickCount64;
+            string key = configuration ?? string.Empty;
+            long last = lastCacheWarnings.GetOrAdd(key, long.MinValue);
+            if ((last == long.MinValue || now - last >= 60000) && lastCacheWarnings.TryUpdate(key, now, last))
+            {
+                LogEnvironment.LogEvent($"Scripts of native-script configuration '{configuration}' leave the cache before they can run; they are compiled privately. The cache capacity is too small for the number of scripts in use (see NativeScriptHelper.SetCacheCapacity).", LogSeverity.Warning);
+            }
+        }
+
+        /// <summary>
+        /// Builds the compiler options of a configuration
+        /// </summary>
+        private static ScriptOptions BuildOptions(NativeConfiguration cfg)
+        {
+            lock (cfg)
+            {
+                return ScriptOptions.Default
+                    .WithImports(cfg.Usings.Union(new[] { "System", "System.Linq", "System.Collections.Generic" }))
+                    .WithReferences(
+                        new[]
+                        {
+                            typeof(FileStyleUriParser).Assembly, typeof(Action).Assembly,
+                            AssemblyResolver.FindAssemblyByName("System.Linq"),
+                            AssemblyResolver.FindAssemblyByName("Microsoft.CSharp")
+                        }.Union(from t in cfg.References select AssemblyResolver.FindAssemblyByName(t)).ToArray())
+                    .WithOptimizationLevel(OptimizationLevel.Release);
+            }
+        }
+
+        /// <summary>
+        /// Gets the variant of a script for the types of the values it reads through Global
+        /// </summary>
+        private static string Variant(string expression, IDictionary<string, object> values)
+        {
+            string signature = GlobalAccessRewriter.GetSignature(expression, values);
+            return signature.Length == 0 ? null : GetFlatString(signature);
+        }
+
+        /// <summary>
+        /// Compiles a script with typed reads of Global (see <see cref="GlobalAccessRewriter"/>). When that is not
+        /// possible, the script is compiled unchanged and keeps reading Global through dynamic
+        /// </summary>
+        private static ICollectibleScript CompileWithTypedGlobals(string description, string expression, ScriptOptions options, IDictionary<string, object> values)
+        {
+            GlobalAccessRewriter.PreparedScript prepared = null;
+            try
+            {
+                prepared = GlobalAccessRewriter.Prepare(expression, options, values);
+            }
+            catch (Exception ex)
+            {
+                LogEnvironment.LogEvent($"Typing the Global-reads of script {description} failed; it is compiled unchanged, using dynamic: {ex.OutlineException()}", LogSeverity.Warning);
+            }
+
+            if (prepared?.Typed != null)
+            {
+                try
+                {
+                    return CollectibleScript<object>.Compile(prepared.Typed, description);
+                }
+                catch (CompilationErrorException ex)
+                {
+                    LogEnvironment.LogEvent($"Script {description} does not compile with typed Global-reads; it is compiled unchanged, using dynamic: {ex.Message}", LogSeverity.Report);
+                }
+            }
+
+            return prepared != null
+                ? CollectibleScript<object>.Compile(prepared.Original, description)
+                : CollectibleScript<object>.Compile(expression, options, typeof(NativeScriptObjectHelper), description);
+        }
+
+        /// <summary>
+        /// Describes a script for the log
+        /// </summary>
+        private static string Describe(string configuration, string label, string roslynHash)
+        {
+            return $"{configuration ?? "(default)"}/{(string.IsNullOrEmpty(label) ? roslynHash.Substring(0, 12) : label)}";
+        }
 
         /// <summary>
         /// Creates a hash of the given method-text
@@ -553,6 +589,27 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
 
             return retVal;
+        }
+
+        /// <summary>
+        /// Reads a value handed to the script, without dynamic binding. The compiler rewrites typed reads of
+        /// <c>Global.X</c> into calls of this method (see <see cref="Collectible.GlobalAccessRewriter"/>), so a script
+        /// does not need the C# runtime binder for them.
+        /// </summary>
+        /// <param name="name">the name of the value</param>
+        /// <returns>the value</returns>
+        /// <exception cref="KeyNotFoundException">no value of that name was handed to the script</exception>
+        public object GetGlobalArgument(string name)
+        {
+            object store = Global;
+            if (store is IDictionary<string, object> values)
+            {
+                return values.TryGetValue(name, out var retVal)
+                    ? retVal
+                    : throw new KeyNotFoundException($"No value named '{name}' was handed to the script.");
+            }
+
+            throw new InvalidOperationException($"Unable to read '{name}': the values of the script are not held in a dictionary.");
         }
 
         /// <summary>
