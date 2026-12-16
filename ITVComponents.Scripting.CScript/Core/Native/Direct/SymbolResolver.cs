@@ -74,7 +74,13 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
         /// </summary>
         public PropertyInfo GetProperty(IPropertySymbol symbol)
         {
-            if (!members.TryGetValue(symbol, out var retVal))
+            if (!members.TryGetValue(symbol, out var retVal) && symbol.ContainingType is { IsAnonymousType: true })
+            {
+                var anonymousType = GetType(symbol.ContainingType);
+                retVal = anonymousType.GetProperty(symbol.Name) ?? throw new NotTranslatableException($"the property {symbol.Name} of an anonymous type");
+                members[symbol] = retVal;
+            }
+            else if (retVal == null)
             {
                 var declaringType = GetType(symbol.ContainingType);
                 var accessor = symbol.OriginalDefinition.GetMethod ?? symbol.OriginalDefinition.SetMethod;
@@ -115,8 +121,10 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                 case IArrayTypeSymbol array:
                     var element = GetType(array.ElementType);
                     return array.IsSZArray ? element.MakeArrayType() : element.MakeArrayType(array.Rank);
+                case INamedTypeSymbol { IsAnonymousType: true, TypeKind: TypeKind.Class } anonymous:
+                    return AnonymousTypes.Get(anonymous.GetMembers().OfType<IPropertySymbol>().Select(p => (p.Name, GetType(p.Type))).ToArray());
                 case INamedTypeSymbol { IsAnonymousType: true }:
-                    throw new NotTranslatableException("an anonymous type");
+                    throw new NotTranslatableException("an anonymous delegate type");
                 case INamedTypeSymbol { IsScriptClass: true }:
                     throw new NotTranslatableException("a reference to the script class");
                 case INamedTypeSymbol named when named.IsTupleType && !SymbolEqualityComparer.Default.Equals(named.TupleUnderlyingType ?? named, named):

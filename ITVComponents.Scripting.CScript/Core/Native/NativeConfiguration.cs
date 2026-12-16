@@ -265,7 +265,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                 }
                 catch (Exception ex)
                 {
-                    LogEnvironment.LogEvent($"An earlier compilation of script {roslynHash} failed and is retried: {ex.OutlineException()}", LogSeverity.Warning);
+                    LogEnvironment.LogEvent($"An earlier compilation of script {roslynHash} failed and is retried: {ex.OutlineException()}", LogSeverity.Warning, "Scripting");
                     compiled.TryRemove(new KeyValuePair<string, Slot>(roslynHash, slot));
                     var fresh = compiled.GetOrAdd(roslynHash, _ => new Slot(lazy));
                     fresh.Touch(Interlocked.Increment(ref clock));

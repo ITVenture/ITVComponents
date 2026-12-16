@@ -29,8 +29,9 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
     /// trees, so LINQ providers like Entity Framework see the same shapes.
     /// </para>
     /// <para>
-    /// What is not supported raises a <see cref="NotTranslatableException"/> naming the construct: dynamic,
-    /// await, anonymous types, local functions, try/using/lock/switch, goto and the like. Code with compile errors
+    /// Anonymous types get runtime types from <see cref="AnonymousTypes"/>. What is not supported raises a
+    /// <see cref="NotTranslatableException"/> naming the construct: dynamic, await, local functions,
+    /// try/using/lock/switch, goto and the like. Code with compile errors
     /// raises a <see cref="CompilationErrorException"/>, as compiling it would.
     /// </para>
     /// </remarks>
@@ -194,7 +195,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                         }
                     }
                 }
-                catch (NotTranslatableException ex) when (current != null && !ex.Construct.Contains(" at «", StringComparison.Ordinal))
+                catch (NotTranslatableException ex) when (current != null && !ex.Construct.Contains("«", StringComparison.Ordinal))
                 {
                     throw new NotTranslatableException($"{ex.Construct} at «{Excerpt(current.Syntax)}»");
                 }
@@ -536,6 +537,8 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                         return conditionalInstances.Count != 0 ? conditionalInstances.Peek() : throw new NotTranslatableException("a conditional access without its target");
                     case IObjectCreationOperation creation:
                         return ObjectCreation(creation);
+                    case IAnonymousObjectCreationOperation anonymous:
+                        return AnonymousObjectCreation(anonymous);
                     case IArrayCreationOperation arrayCreation:
                         return ArrayCreation(arrayCreation);
                     case IDelegateCreationOperation delegateCreation:
@@ -594,7 +597,6 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                 {
                     IDynamicMemberReferenceOperation or IDynamicInvocationOperation or IDynamicIndexerAccessOperation or IDynamicObjectCreationOperation => "dynamic",
                     IAwaitOperation => "await",
-                    IAnonymousObjectCreationOperation => "an anonymous type",
                     ILocalFunctionOperation => "a local function",
                     IAnonymousFunctionOperation => "a lambda without a target type",
                     { Kind: OperationKind.Invalid } => "code roslyn could not bind",
@@ -985,6 +987,31 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                 }
 
                 throw new NotTranslatableException("an object initializer with nested or indexed members");
+            }
+
+            /// <summary>
+            /// <c>new { a.X, Y = 1 }</c> becomes a constructor call naming the properties, as the C# compiler builds it:
+            /// LINQ providers map the members of the projection by these names
+            /// </summary>
+            private LinqExpression AnonymousObjectCreation(IAnonymousObjectCreationOperation creation)
+            {
+                var type = resolver.GetType(creation.Type);
+                var constructor = type.GetConstructors().Single();
+                var parameters = constructor.GetParameters();
+                var properties = new MemberInfo[creation.Initializers.Length];
+                var values = new LinqExpression[creation.Initializers.Length];
+                for (int i = 0; i < creation.Initializers.Length; i++)
+                {
+                    if (creation.Initializers[i] is not ISimpleAssignmentOperation { Target: IPropertyReferenceOperation property } assignment)
+                    {
+                        throw new NotTranslatableException("an anonymous type initialized in an unexpected way");
+                    }
+
+                    properties[i] = resolver.GetProperty(property.Property);
+                    values[i] = ConvertTo(Expr(assignment.Value), parameters[i].ParameterType);
+                }
+
+                return LinqExpression.New(constructor, values, properties);
             }
 
             private LinqExpression ArrayCreation(IArrayCreationOperation creation)

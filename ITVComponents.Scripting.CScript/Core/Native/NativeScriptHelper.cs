@@ -54,7 +54,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             {
                 if (reference == "--ROSLYN--")
                 {
-                    LogEnvironment.LogEvent("Legacy Reference '--ROSLYN--' is ignored.", LogSeverity.Warning);
+                    LogEnvironment.LogEvent("Legacy Reference '--ROSLYN--' is ignored.", LogSeverity.Warning, "Scripting");
                 }
                 else if (reference == "--AUTOREF--")
                 {
@@ -319,7 +319,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     }
                     catch (NotTranslatableException ex) when (mode == NativeScriptMode.PreferDirect)
                     {
-                        LogEnvironment.LogEvent($"Expression {description} is compiled, it cannot be built directly: {ex.Message}", LogSeverity.Report);
+                        LogEnvironment.LogEvent($"Expression {description} is compiled, it cannot be built directly: {ex.Message}", LogSeverity.Report, "Scripting");
                     }
                 }
 
@@ -396,7 +396,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             long last = lastCacheWarnings.GetOrAdd(key, long.MinValue);
             if ((last == long.MinValue || now - last >= 60000) && lastCacheWarnings.TryUpdate(key, now, last))
             {
-                LogEnvironment.LogEvent($"Scripts of native-script configuration '{configuration}' leave the cache before they can run; they are compiled privately. The cache capacity is too small for the number of scripts in use (see NativeScriptHelper.SetCacheCapacity).", LogSeverity.Warning);
+                LogEnvironment.LogEvent($"Scripts of native-script configuration '{configuration}' leave the cache before they can run; they are compiled privately. The cache capacity is too small for the number of scripts in use (see NativeScriptHelper.SetCacheCapacity).", LogSeverity.Warning, "Scripting");
             }
         }
 
@@ -447,7 +447,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
             catch (NotTranslatableException ex) when (mode == NativeScriptMode.PreferDirect)
             {
-                LogEnvironment.LogEvent($"Script {description} is compiled, it cannot run directly: {ex.Message}", LogSeverity.Report);
+                LogEnvironment.LogEvent($"Script {description} is compiled, it cannot run directly: {ex.Message}", LogSeverity.Report, "Scripting");
             }
 
             return CompilePrepared(description, expression, options, prepared);
@@ -471,7 +471,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     return prepared.Typed;
                 }
 
-                LogEnvironment.LogEvent($"Script {description} does not compile with typed Global-reads; it uses them through dynamic: {errors[0]}", LogSeverity.Report);
+                LogEnvironment.LogEvent($"Script {description} does not compile with typed Global-reads; it uses them through dynamic: {errors[0]}", LogSeverity.Report, "Scripting");
             }
 
             return prepared.Original;
@@ -497,7 +497,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
             catch (Exception ex)
             {
-                LogEnvironment.LogEvent($"Typing the Global-reads of script {description} failed; it is compiled unchanged, using dynamic: {ex.OutlineException()}", LogSeverity.Warning);
+                LogEnvironment.LogEvent($"Typing the Global-reads of script {description} failed; it is compiled unchanged, using dynamic: {ex.OutlineException()}", LogSeverity.Warning, "Scripting");
                 return null;
             }
         }
@@ -515,7 +515,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                 }
                 catch (CompilationErrorException ex)
                 {
-                    LogEnvironment.LogEvent($"Script {description} does not compile with typed Global-reads; it is compiled unchanged, using dynamic: {ex.Message}", LogSeverity.Report);
+                    LogEnvironment.LogEvent($"Script {description} does not compile with typed Global-reads; it is compiled unchanged, using dynamic: {ex.Message}", LogSeverity.Report, "Scripting");
                 }
             }
 

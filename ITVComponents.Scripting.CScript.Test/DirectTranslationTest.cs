@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Dynamic;
 using System.Linq;
@@ -129,7 +129,7 @@ namespace ITVComponents.Scripting.CScript.Test
                     return;
                 }
 
-                retVal.Append(e.NodeType).Append('<').Append(e.Type.Name).Append('>');
+                retVal.Append(e.NodeType).Append('<').Append(TypeName(e.Type)).Append('>');
                 switch (e)
                 {
                     case LambdaExpression l:
@@ -180,6 +180,11 @@ namespace ITVComponents.Scripting.CScript.Test
                         retVal.Append(')');
                         break;
                     case NewExpression n:
+                        if (n.Members != null)
+                        {
+                            retVal.Append('[').Append(string.Join(",", n.Members.Select(m => m.Name))).Append(']');
+                        }
+
                         retVal.Append('(');
                         foreach (var a in n.Arguments)
                         {
@@ -217,6 +222,26 @@ namespace ITVComponents.Scripting.CScript.Test
 
             Walk(expression);
             return retVal.ToString();
+        }
+
+        /// <summary>Anonyme Typen heissen beim Compiler und bei uns verschieden; verglichen wird nur, dass es einer ist.</summary>
+        private static string TypeName(Type type)
+        {
+            if (type.Name.StartsWith("<>f__AnonymousType", StringComparison.Ordinal))
+            {
+                return "Anonymous";
+            }
+
+            return type.IsGenericType ? $"{type.Name}[{string.Join(",", type.GetGenericArguments().Select(TypeName))}]" : type.Name;
+        }
+
+        [TestMethod]
+        public void Shape_AnonymousProjection()
+        {
+            Expression<Func<DirectItem, object>> expected = t => new { t.Id, N = t.Name };
+            var actual = (Expression<Func<DirectItem, object>>)Run(NewConfiguration(), "return (System.Linq.Expressions.Expression<Func<DirectItem, object>>)(t => new { t.Id, N = t.Name });");
+
+            Assert.AreEqual(Shape(expected), Shape(actual));
         }
 
         #endregion
@@ -329,13 +354,51 @@ return functions.Sum(f => f()) + twiceIfBig(1) + twiceIfBig(3);";
         }
 
         [TestMethod]
-        public void AnonymousType_PreferDirect_FallsBack_DirectOnly_Fails()
+        public void Unsupported_PreferDirect_FallsBack_DirectOnly_Fails()
         {
-            const string code = "return new[] { 1, 2 }.Select(i => new { i, Twice = i * 2 }).Sum(a => a.Twice);";
+            const string code = "try { return int.Parse(\"x\"); } catch (FormatException) { return -1; }";
 
-            Assert.AreEqual(6, Run(NewConfiguration(), code, NativeScriptMode.PreferDirect));
+            var configuration = NewConfiguration();
+            Assert.AreEqual(-1, Run(configuration, code, NativeScriptMode.PreferDirect));
+            Assert.AreEqual(1, LoadedContextsOf(configuration), "Der Rueckfall muss kompilieren.");
             var ex = Assert.ThrowsExactly<NotTranslatableException>(() => Run(NewConfiguration(), code));
-            StringAssert.Contains(ex.Message, "anonymous type");
+            StringAssert.Contains(ex.Message, "Try");
+        }
+
+        [TestMethod]
+        public void AnonymousTypes_RunDirectly()
+        {
+            var configuration = NewConfiguration();
+            Assert.AreEqual(6, Run(configuration, "return new[] { 1, 2 }.Select(i => new { i, Twice = i * 2 }).Sum(a => a.Twice);"));
+            Assert.AreEqual(2, Run(configuration, "return new[] { 1, 2, 3, 4 }.GroupBy(i => new { Even = i % 2 == 0 }).Count();"));
+            Assert.AreEqual(0, LoadedContextsOf(configuration));
+        }
+
+        /// <summary>Ergebnisse mit anonymem Typ verhalten sich wie die des Compilers (Reflection, ToString, Gleichheit).</summary>
+        [TestMethod]
+        public void AnonymousTypes_BehaveLikeTheCompilers()
+        {
+            var configuration = NewConfiguration();
+            var first = Run(configuration, "return new { A = 1, B = \"x\" };");
+            var second = Run(NewConfiguration(), "var b = \"x\"; return new { A = 1, B = b };");
+
+            Assert.AreEqual(1, first.GetType().GetProperty("A")?.GetValue(first));
+            Assert.AreEqual("{ A = 1, B = x }", first.ToString());
+            Assert.AreSame(first.GetType(), second.GetType(), "Dieselbe Form muss denselben Typ ergeben.");
+            Assert.AreEqual(first, second);
+            Assert.AreEqual(first.GetHashCode(), second.GetHashCode());
+            Assert.AreNotEqual(first, Run(configuration, "return new { A = 2, B = \"x\" };"));
+        }
+
+        [TestMethod]
+        public void AnonymousTypes_InAQueryableProjection()
+        {
+            var items = new List<DirectItem> { new() { Id = 1, Name = "a" }, new() { Id = 2, Name = "b" } };
+            var result = (System.Collections.IEnumerable)Run(NewConfiguration(), "return ((List<DirectItem>)Global.Items).AsQueryable().Where(t => t.Id > 1).Select(t => new { t.Id, Upper = t.Name.ToUpper() }).ToList();",
+                arguments: new Dictionary<string, object> { ["Items"] = items });
+
+            var row = result.Cast<object>().Single();
+            Assert.AreEqual("{ Id = 2, Upper = B }", row.ToString());
         }
 
         [TestMethod]

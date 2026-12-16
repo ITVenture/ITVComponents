@@ -11931,12 +11931,18 @@ Felder und lokale Variablen, Zuweisungen (auch zusammengesetzte, `++`/`--`), Met
 Nullable), Umwandlungen, `??`, `?.`, `?:`, `is`-Muster (Typ, Deklaration, Konstante, `not`, `and`/`or`,
 Vergleich), interpolierte Strings, Objekt-, Listen- und Array-Initialisierer, Tupel, Lambdas (als Delegat und als
 `Expression<T>`, auch geschachtelt), Abfrage-Syntax, `if`, `while`/`do`, `for`, `foreach`, `break`/`continue`,
-`throw`, `typeof`/`default`/`nameof`, `Inject<T>()` und typisiertes `Global.X` (§154).
+`throw`, `typeof`/`default`/`nameof`, `Inject<T>()`, typisiertes `Global.X` (§154) und **anonyme Typen**.
+
+Für anonyme Typen baut `Direct.AnonymousTypes` je Form (Namen und Typen der Eigenschaften) eine Klasse wie der
+C#-Compiler: Konstruktor in Deklarationsreihenfolge, schreibgeschützte Eigenschaften, Gleichheit über die Werte,
+`ToString` als `{ A = 1 }`, Name `<>f__AnonymousType…` und `[CompilerGenerated]` (daran erkennt EF Core anonyme
+Typen). Projektionen werden wie beim Compiler mit benannten Mitgliedern gebaut. Jede Form liegt in einer eigenen
+entladbaren Assembly; behalten werden höchstens `AnonymousTypes.Capacity` (512) Formen, eine verdrängte wird
+freigegeben, sobald nichts sie mehr benutzt.
 
 ### 155.4 Was (noch) nicht direkt geht
 
-`dynamic` (also auch CScript-Objektliterale in `Global`), **anonyme Typen** (folgt als nächster Schritt),
-`await`, lokale Funktionen, `try`/`using`/`lock`/`switch`, `goto`, `yield`, Methoden- oder Typdeklarationen im
+`dynamic` (also auch CScript-Objektliterale in `Global`), `await`, lokale Funktionen, `try`/`using`/`lock`/`switch`, `goto`, `yield`, Methoden- oder Typdeklarationen im
 Skript. Mit `PreferDirect` werden solche Skripte kompiliert, mit `DirectOnly` schlagen sie fehl.
 
 ### 155.5 Für eigenen Code

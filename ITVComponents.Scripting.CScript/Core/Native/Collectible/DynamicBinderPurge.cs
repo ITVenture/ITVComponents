@@ -93,7 +93,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Collectible
                 catch (Exception ex)
                 {
                     Interlocked.Exchange(ref disabled, 1);
-                    LogEnvironment.LogEvent($"Purging unloaded scripts from the symbol tables of the C# runtime binder failed; the purge is switched off. Scripts using dynamic stay loaded from now on: {ex.OutlineException()}", LogSeverity.Error);
+                    LogEnvironment.LogEvent($"Purging unloaded scripts from the symbol tables of the C# runtime binder failed; the purge is switched off. Scripts using dynamic stay loaded from now on: {ex.OutlineException()}", LogSeverity.Error, "Scripting");
                     return -1;
                 }
             }
@@ -229,14 +229,14 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Collectible
                     };
                     if (!IsVerifiedVersion)
                     {
-                        LogEnvironment.LogEvent($"Microsoft.CSharp {BinderFileVersion} has not been checked against the purge of unloaded scripts (checked: {string.Join(", ", VerifiedBinderVersions)}). All tables it expects are there, so it runs; a cache the binder may have gained would go unnoticed. Compare the internal tables again and add the version to DynamicBinderPurge.VerifiedBinderVersions.", LogSeverity.Warning);
+                        LogEnvironment.LogEvent($"Microsoft.CSharp {BinderFileVersion} has not been checked against the purge of unloaded scripts (checked: {string.Join(", ", VerifiedBinderVersions)}). All tables it expects are there, so it runs; a cache the binder may have gained would go unnoticed. Compare the internal tables again and add the version to DynamicBinderPurge.VerifiedBinderVersions.", LogSeverity.Warning, "Scripting");
                     }
 
                     return retVal;
                 }
                 catch (Exception ex)
                 {
-                    LogEnvironment.LogEvent($"The symbol tables of the C# runtime binder ({asm.GetName().Version}) do not look as expected; unloaded scripts that used dynamic will stay loaded: {ex.OutlineException()}", LogSeverity.Warning);
+                    LogEnvironment.LogEvent($"The symbol tables of the C# runtime binder ({asm.GetName().Version}) do not look as expected; unloaded scripts that used dynamic will stay loaded: {ex.OutlineException()}", LogSeverity.Warning, "Scripting");
                     return null;
                 }
             }

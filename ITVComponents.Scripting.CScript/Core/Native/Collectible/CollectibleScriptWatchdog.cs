@@ -125,7 +125,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Collectible
 
             foreach (var t in toReport)
             {
-                LogEnvironment.LogEvent($"The code of script {t.Description} is still loaded after it was retired: something still references one of its types (an object it returned, a delegate into it, a cache keyed by one of its types).", LogSeverity.Warning);
+                LogEnvironment.LogEvent($"The code of script {t.Description} is still loaded after it was retired: something still references one of its types (an object it returned, a delegate into it, a cache keyed by one of its types).", LogSeverity.Warning, "Scripting");
             }
         }
 
