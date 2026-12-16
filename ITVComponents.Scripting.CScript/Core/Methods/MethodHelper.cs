@@ -693,8 +693,9 @@ namespace ITVComponents.Scripting.CScript.Core.Methods
                     {
                         tp = method.GetBaseDefinition();
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        LogEnvironment.LogDebugEvent($"Could not get the base definition of {method}: {ex.OutlineException()}", LogSeverity.Warning);
                         break;
                     }
 
@@ -711,15 +712,16 @@ namespace ITVComponents.Scripting.CScript.Core.Methods
                     }
                 }
             }
-            else
+            else if (method.DeclaringType is { IsInterface: false } implementing
+                     && parentMethod.DeclaringType is { ContainsGenericParameters: false } contract
+                     && contract.IsAssignableFrom(implementing))
             {
-                var mapQ = method.DeclaringType?.GetInterfaceMap(parentMethod.DeclaringType);
-                if (mapQ != null)
-                {
-                    var map = mapQ.Value;
-                    var id = Array.IndexOf(map.InterfaceMethods, parentMethod);
-                    retVal = map.TargetMethods[id].Equals(method);
-                }
+                // GetInterfaceMap wirft fuer Typen, die das Interface nicht implementieren (und fuer
+                // Interfaces selbst) - eine Regel auf IDictionary.Add darf beim Pruefen von
+                // object.ToString nicht scheitern, sie trifft dort einfach nicht zu.
+                var map = implementing.GetInterfaceMap(contract);
+                var id = Array.IndexOf(map.InterfaceMethods, parentMethod);
+                retVal = id >= 0 && map.TargetMethods[id].Equals(method);
             }
 
             return retVal;
@@ -727,18 +729,23 @@ namespace ITVComponents.Scripting.CScript.Core.Methods
 
         public static bool IsDerivedPropertyOf(PropertyInfo parentProperty, PropertyInfo property)
         {
+            // Nur gemeinsame Accessoren sind vergleichbar. Gibt es keinen, ist es nicht dieselbe Eigenschaft -
+            // frueher kam hier true zurueck, eine Regel auf einer get-only-Eigenschaft traf damit jede set-only.
+            bool compared = false;
             bool retVal = true;
-            if (parentProperty.CanRead == property.CanRead && parentProperty.CanRead)
+            if (parentProperty.CanRead && property.CanRead)
             {
+                compared = true;
                 retVal &= IsDerivedMethodOf(parentProperty.GetMethod, property.GetMethod);
             }
 
-            if (parentProperty.CanWrite == property.CanWrite && retVal && parentProperty.CanWrite)
+            if (parentProperty.CanWrite && property.CanWrite && retVal)
             {
+                compared = true;
                 retVal &= IsDerivedMethodOf(parentProperty.SetMethod, property.SetMethod);
             }
 
-            return retVal;
+            return compared && retVal;
         }
     }
 

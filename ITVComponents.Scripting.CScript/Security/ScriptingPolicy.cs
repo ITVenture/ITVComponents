@@ -145,10 +145,138 @@ namespace ITVComponents.Scripting.CScript.Security
             return CheckAccess(assembly, mode) == PolicyMode.Deny;
         }
 
+        /// <summary>
+        /// Identifies this policy instance, for caches that keep what was checked against it. A copy gets its own identity
+        /// </summary>
+        public Guid Identity { get; } = Guid.NewGuid();
+
+        /// <summary>
+        /// Checks a method before anything runs, against the type the call is made on instead of a runtime object
+        /// </summary>
+        /// <param name="method">the method that is called</param>
+        /// <param name="receiverType">the (static) type the call is made on: the instance type, or for an extension method
+        /// the type of its first argument. Null for a plain static call</param>
+        /// <param name="accessMode">InstanceMethod, StaticMethod or Extension</param>
+        /// <returns>true when the policy denies the call</returns>
+        /// <remarks>
+        /// The declaring type is checked first (for an extension method as StaticMethod), then the receiver type, then the
+        /// rules on the method itself: the most specific explicit rule wins. A rule on a generic method definition or on a
+        /// member of a generic type definition applies to all its constructions
+        /// </remarks>
+        public bool IsDeniedFor(MethodInfo method, Type receiverType, TypeAccessMode accessMode)
+        {
+            var declaringMode = accessMode == TypeAccessMode.Extension ? TypeAccessMode.StaticMethod : accessMode;
+            var retVal = CheckDeclaredAccess(method.DeclaringType, declaringMode, receiverType, accessMode);
+            var restriction = restrictions.LastOrDefault(n =>
+                n is MethodAccessRestriction mr && mr.PolicyMode != PolicyMode.Default && Matches(mr.Method, method));
+            return CheckAccess(retVal, restriction?.PolicyMode ?? PolicyMode.Default) == PolicyMode.Deny;
+        }
+
+        /// <summary>
+        /// Checks a property before anything runs, against the type it is accessed on instead of a runtime object
+        /// </summary>
+        /// <param name="property">the property</param>
+        /// <param name="receiverType">the (static) type it is accessed on, or null when it is static</param>
+        /// <param name="accessMode">Read, Write or both (compound assignment); each one must be allowed</param>
+        /// <param name="isStatic">whether the property is static</param>
+        /// <returns>true when the policy denies one of the requested accesses</returns>
+        public bool IsDeniedFor(PropertyInfo property, Type receiverType, PropertyAccessMode accessMode, bool isStatic)
+        {
+            var typeMode = isStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember;
+            var retVal = CheckDeclaredAccess(property.DeclaringType, typeMode, receiverType, typeMode);
+            foreach (var single in new[] { PropertyAccessMode.Read, PropertyAccessMode.Write })
+            {
+                if ((accessMode & single) == 0)
+                {
+                    continue;
+                }
+
+                var restriction = restrictions.LastOrDefault(n =>
+                    n is PropertyAccessRestriction pr && pr.PolicyMode != PolicyMode.Default && (pr.AccessMode & single) != 0 && Matches(pr.Property, property));
+                if (CheckAccess(retVal, restriction?.PolicyMode ?? PolicyMode.Default) == PolicyMode.Deny)
+                {
+                    return true;
+                }
+            }
+
+            return retVal == PolicyMode.Deny;
+        }
+
+        /// <summary>
+        /// Checks a field before anything runs, against the type it is accessed on instead of a runtime object
+        /// </summary>
+        /// <param name="field">the field</param>
+        /// <param name="receiverType">the (static) type it is accessed on, or null when it is static</param>
+        /// <param name="accessMode">Read, Write or both (compound assignment); each one must be allowed</param>
+        /// <returns>true when the policy denies one of the requested accesses</returns>
+        public bool IsDeniedFor(FieldInfo field, Type receiverType, FieldAccessMode accessMode)
+        {
+            var typeMode = field.IsStatic ? TypeAccessMode.StaticMember : TypeAccessMode.InstanceMember;
+            var retVal = CheckDeclaredAccess(field.DeclaringType, typeMode, receiverType, typeMode);
+            foreach (var single in new[] { FieldAccessMode.Read, FieldAccessMode.Write })
+            {
+                if ((accessMode & single) == 0)
+                {
+                    continue;
+                }
+
+                var restriction = restrictions.LastOrDefault(n =>
+                    n is FieldAccessRestriction fr && fr.PolicyMode != PolicyMode.Default && (fr.AccessMode & single) != 0 && Matches(fr.Field, field));
+                if (CheckAccess(retVal, restriction?.PolicyMode ?? PolicyMode.Default) == PolicyMode.Deny)
+                {
+                    return true;
+                }
+            }
+
+            return retVal == PolicyMode.Deny;
+        }
+
         public ScriptingPolicy Lock()
         {
             locked = true;
             return this;
+        }
+
+        private PolicyMode CheckDeclaredAccess(Type declaringType, TypeAccessMode declaringMode, Type receiverType, TypeAccessMode receiverMode)
+        {
+            var retVal = PolicyMode;
+            if (declaringType != null)
+            {
+                retVal = CheckAccess(declaringType, declaringMode, retVal);
+            }
+
+            if (receiverType != null && receiverType != declaringType)
+            {
+                retVal = CheckAccess(receiverType, receiverMode, retVal);
+            }
+
+            return retVal == PolicyMode.Default ? PolicyMode.Allow : retVal;
+        }
+
+        private static bool Matches(MethodInfo rule, MethodInfo method)
+        {
+            return rule.Equals(method) || IsOpenDefinitionOf(rule, method) || MethodHelper.IsDerivedMethodOf(rule, method);
+        }
+
+        private static bool Matches(PropertyInfo rule, PropertyInfo property)
+        {
+            return rule.Equals(property) || IsOpenDefinitionOf(rule, property) || MethodHelper.IsDerivedPropertyOf(rule, property);
+        }
+
+        private static bool Matches(FieldInfo rule, FieldInfo field)
+        {
+            return rule.Equals(field) || IsOpenDefinitionOf(rule, field);
+        }
+
+        /// <summary>
+        /// A rule on a generic method definition (Queryable.Where&lt;&gt;) or on a member of a generic type definition
+        /// (List&lt;&gt;.Count) applies to every construction of it. A rule on a constructed member (Where&lt;Order&gt;)
+        /// applies to exactly that one
+        /// </summary>
+        private static bool IsOpenDefinitionOf(MemberInfo rule, MemberInfo member)
+        {
+            return (rule is MethodInfo { IsGenericMethodDefinition: true } || rule.DeclaringType is { IsGenericTypeDefinition: true })
+                   && rule.HasSameMetadataDefinitionAs(member);
         }
 
         private PolicyMode CheckAccess(EventInfo eventInfo, object target, bool isStatic,
@@ -192,7 +320,7 @@ namespace ITVComponents.Scripting.CScript.Security
             }
 
             var restriction = restrictions.FirstOrDefault(n =>
-                n is FieldAccessRestriction fr && fr.Field.Equals(field) &&
+                n is FieldAccessRestriction fr && Matches(fr.Field, field) &&
                 (fr.AccessMode & accessMode) != 0);
             var propertyMode = restriction?.PolicyMode ?? PolicyMode.Default;
             return CheckAccess(retVal, propertyMode);
@@ -216,7 +344,7 @@ namespace ITVComponents.Scripting.CScript.Security
             }
 
             var restriction = restrictions.FirstOrDefault(n =>
-                n is PropertyAccessRestriction pr && (pr.Property.Equals(property) || MethodHelper.IsDerivedPropertyOf(pr.Property, property)) &&
+                n is PropertyAccessRestriction pr && Matches(pr.Property, property) &&
                 (pr.AccessMode & accessMode) != 0);
             var propertyMode = restriction?.PolicyMode ?? PolicyMode.Default;
             return CheckAccess(retVal, propertyMode);
@@ -240,7 +368,7 @@ namespace ITVComponents.Scripting.CScript.Security
             }
 
             var restriction = this.restrictions.LastOrDefault(n =>
-                n is MethodAccessRestriction mr && (mr.Method.Equals(method) || MethodHelper.IsDerivedMethodOf(mr.Method, method)) && mr.PolicyMode != PolicyMode.Default);
+                n is MethodAccessRestriction mr && Matches(mr.Method, method) && mr.PolicyMode != PolicyMode.Default);
             var methodMode = restriction?.PolicyMode??PolicyMode.Default;
             return CheckAccess(retVal, methodMode);
         }

@@ -28,6 +28,7 @@ using Microsoft.CodeAnalysis.CSharp.Scripting;
 using Microsoft.CodeAnalysis.Scripting;
 using ITVComponents.Scripting.CScript.Core.Native.Collectible;
 using ITVComponents.Scripting.CScript.Core.Native.Direct;
+using ITVComponents.Scripting.CScript.Security;
 
 namespace ITVComponents.Scripting.CScript.Core.Native
 {
@@ -172,6 +173,25 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <returns>the result of the executed script</returns>
         public static object RunLinqQuery(string configuration, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider, NativeScriptMode mode)
         {
+            return RunLinqQuery(configuration, label, expression, arguments, serviceProvider, mode, null);
+        }
+
+        /// <summary>
+        /// Runs a linq-query translated directly into an expression tree, checking it against a policy
+        /// </summary>
+        /// <param name="configuration">the configuration that is used for compiling the provided linq-query</param>
+        /// <param name="label">the label of the script: a changed text under the same label replaces the previous version. May be null</param>
+        /// <param name="expression">the expression to run on the target object</param>
+        /// <param name="arguments">arguments for the query. each property of the given object will lead to a parameter of the resulting method</param>
+        /// <param name="serviceProvider">optional service-provider the script may resolve services from through <c>Inject&lt;T&gt;()</c>. Pass a scope, not the root provider, or scoped services stay unreachable</param>
+        /// <param name="mode">how the script is run</param>
+        /// <param name="policy">the policy the script must keep. It must be locked, and it needs a direct mode (DirectOnly or
+        /// PreferDirect): a checked script never falls back to compiling, a script that cannot be translated fails with
+        /// <see cref="NotTranslatableException"/>, one that uses something denied with <see cref="ScriptSecurityException"/></param>
+        /// <returns>the result of the executed script</returns>
+        public static object RunLinqQuery(string configuration, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider, NativeScriptMode mode, ScriptingPolicy policy)
+        {
+            mode = CheckPolicyMode(mode, policy);
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
             var dic = new ExpandoObject();
@@ -182,7 +202,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
 
             var globals = new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider };
-            string variant = Variant(expression, idic, mode);
+            string variant = Variant(expression, idic, mode, policy);
             return RunCompiled(configuration, compile => cfg.GetOrAddScript(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
             {
                 lock (cfg)
@@ -193,7 +213,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     }
                 }
 
-                return CompileScript(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic, mode);
+                return CompileScript(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic, mode, policy);
             }, globals);
         }
 
@@ -227,6 +247,27 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <returns>the result of the executed script</returns>
         public static object RunLinqQuery(string configuration, object target, string nameOfTarget, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider, NativeScriptMode mode)
         {
+            return RunLinqQuery(configuration, target, nameOfTarget, label, expression, arguments, serviceProvider, mode, null);
+        }
+
+        /// <summary>
+        /// Runs a linq-query on a target object, translated directly into an expression tree and checked against a policy
+        /// </summary>
+        /// <param name="configuration">the configuration that is used for compiling the provided linq-query</param>
+        /// <param name="target">the target object on which to run the query</param>
+        /// <param name="nameOfTarget">the name of the parameter holding the target-object</param>
+        /// <param name="label">the label of the script: a changed text under the same label replaces the previous version. May be null</param>
+        /// <param name="expression">the expression to run on the target object</param>
+        /// <param name="arguments">arguments for the query. each property of the given object will lead to a parameter of the resulting method</param>
+        /// <param name="serviceProvider">optional service-provider the script may resolve services from through <c>Inject&lt;T&gt;()</c>. Pass a scope, not the root provider, or scoped services stay unreachable</param>
+        /// <param name="mode">how the script is run</param>
+        /// <param name="policy">the policy the script must keep. It must be locked, and it needs a direct mode (DirectOnly or
+        /// PreferDirect): a checked script never falls back to compiling, a script that cannot be translated fails with
+        /// <see cref="NotTranslatableException"/>, one that uses something denied with <see cref="ScriptSecurityException"/></param>
+        /// <returns>the result of the executed script</returns>
+        public static object RunLinqQuery(string configuration, object target, string nameOfTarget, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider, NativeScriptMode mode, ScriptingPolicy policy)
+        {
+            mode = CheckPolicyMode(mode, policy);
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
             var dic = new ExpandoObject();
@@ -238,7 +279,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
 
             var globals = new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider };
-            string variant = Variant(expression, idic, mode);
+            string variant = Variant(expression, idic, mode, policy);
             return RunCompiled(configuration, compile => cfg.GetOrAddScript(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
             {
                 lock (cfg)
@@ -250,7 +291,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     }
                 }
 
-                return CompileScript(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic, mode);
+                return CompileScript(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic, mode, policy);
             }, globals);
         }
 
@@ -296,9 +337,27 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <returns>an Expression object</returns>
         public static Expression<T> CompileExpression<T>(string configuration, string label, string expression, NativeScriptMode mode)
         {
+            return CompileExpression<T>(configuration, label, expression, mode, null);
+        }
+
+        /// <summary>
+        /// Builds an expression from c# code, translated directly and checked against a policy
+        /// </summary>
+        /// <typeparam name="T">the expected expression-type</typeparam>
+        /// <param name="configuration">the configuration name to use for the given expression</param>
+        /// <param name="label">the label of the expression: a changed text under the same label replaces the previous version. May be null</param>
+        /// <param name="expression">the expression as string</param>
+        /// <param name="mode">how the code is run</param>
+        /// <param name="policy">the policy the script must keep. It must be locked, and it needs a direct mode (DirectOnly or
+        /// PreferDirect): a checked script never falls back to compiling, a script that cannot be translated fails with
+        /// <see cref="NotTranslatableException"/>, one that uses something denied with <see cref="ScriptSecurityException"/></param>
+        /// <returns>an Expression object</returns>
+        public static Expression<T> CompileExpression<T>(string configuration, string label, string expression, NativeScriptMode mode, ScriptingPolicy policy)
+        {
+            mode = CheckPolicyMode(mode, policy);
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
-            string variant = mode == NativeScriptMode.Compile ? null : $"D{(int)mode}";
+            string variant = mode == NativeScriptMode.Compile ? null : $"D{(int)mode}{PolicyKey(policy)}";
             return (Expression<T>)RunCompiled(configuration, compile => cfg.GetOrAddExpressionBuilder(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
             {
                 lock (cfg)
@@ -315,7 +374,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                 {
                     try
                     {
-                        return ScriptTranslator.Translate(ScriptTranslator.CreateCompilation<Expression<T>>(expression, options, null), null, typeof(Expression<T>), description);
+                        return ScriptTranslator.Translate(ScriptTranslator.CreateCompilation<Expression<T>>(expression, options, null), null, typeof(Expression<T>), description, policy);
                     }
                     catch (NotTranslatableException ex) when (mode == NativeScriptMode.PreferDirect)
                     {
@@ -423,17 +482,50 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <summary>
         /// Gets the variant of a script for the types of the values it reads through Global
         /// </summary>
-        private static string Variant(string expression, IDictionary<string, object> values, NativeScriptMode mode)
+        private static string Variant(string expression, IDictionary<string, object> values, NativeScriptMode mode, ScriptingPolicy policy)
         {
             string signature = GlobalAccessRewriter.GetSignature(expression, values);
             string retVal = signature.Length == 0 ? null : GetFlatString(signature);
-            return mode == NativeScriptMode.Compile ? retVal : $"D{(int)mode}{retVal}";
+            return mode == NativeScriptMode.Compile ? retVal : $"D{(int)mode}{PolicyKey(policy)}{retVal}";
+        }
+
+        /// <summary>
+        /// The part of the cache key that names the policy a script was checked against: the same text under another
+        /// policy is another entry, it is never taken from the cache unchecked
+        /// </summary>
+        private static string PolicyKey(ScriptingPolicy policy)
+        {
+            return policy == null ? null : $"P{policy.Identity:N}";
+        }
+
+        /// <summary>
+        /// A policy is only enforced on directly translated scripts, and never with a fallback to compiling
+        /// </summary>
+        /// <returns>the mode to run with: DirectOnly when there is a policy, otherwise the given one</returns>
+        private static NativeScriptMode CheckPolicyMode(NativeScriptMode mode, ScriptingPolicy policy)
+        {
+            if (policy == null)
+            {
+                return mode;
+            }
+
+            if (mode == NativeScriptMode.Compile)
+            {
+                throw new ArgumentException("A policy can only be enforced on scripts that are translated directly; use NativeScriptMode.DirectOnly.", nameof(mode));
+            }
+
+            if (!policy.Locked)
+            {
+                throw new ArgumentException("The policy must be locked (ScriptingPolicy.Lock()): cached scripts were checked against it as it was.", nameof(policy));
+            }
+
+            return NativeScriptMode.DirectOnly;
         }
 
         /// <summary>
         /// Builds a script the way the mode says: translated directly, compiled, or translated with compiling as fallback
         /// </summary>
-        private static ICollectibleScript CompileScript(string description, string expression, ScriptOptions options, IDictionary<string, object> values, NativeScriptMode mode)
+        private static ICollectibleScript CompileScript(string description, string expression, ScriptOptions options, IDictionary<string, object> values, NativeScriptMode mode, ScriptingPolicy policy)
         {
             if (mode == NativeScriptMode.Compile)
             {
@@ -443,7 +535,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             var prepared = PrepareTypedGlobals(description, expression, options, values);
             try
             {
-                return ScriptTranslator.Translate(DirectCompilation(description, expression, options, prepared), typeof(NativeScriptObjectHelper), typeof(object), description);
+                return ScriptTranslator.Translate(DirectCompilation(description, expression, options, prepared), typeof(NativeScriptObjectHelper), typeof(object), description, policy);
             }
             catch (NotTranslatableException ex) when (mode == NativeScriptMode.PreferDirect)
             {

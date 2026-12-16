@@ -140,8 +140,9 @@ namespace ITVComponents.Scripting.CScript.Test
             {
                 action();
             }
-            catch (ScriptException)
+            catch (ScriptSecurityException)
             {
+                // genau die Sperre, nicht irgendein Folgefehler (der auch als ScriptException ankaeme)
                 return;
             }
 

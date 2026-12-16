@@ -231,6 +231,57 @@ namespace ITVComponents.Scripting.CScript.Security.Extensions
             return retVal;
         }
 
+        /// <summary>
+        /// Adds a rule for a method given as MethodInfo. Pass a generic method definition (e.g.
+        /// <c>typeof(Queryable).GetMethods().Where(m =&gt; m.Name == "Where")</c>) or a method of a generic type definition
+        /// to cover all of its constructions; a constructed method (Where&lt;Order&gt;) covers only itself
+        /// </summary>
+        public static ScriptingPolicy WithMethodAccessRestriction(this ScriptingPolicy policy,
+            MethodInfo method, PolicyMode policyMode)
+        {
+            var retVal = AsModifyable(policy);
+            retVal.AddPolicy(new MethodAccessRestriction
+            {
+                Method = method ?? throw new ArgumentNullException(nameof(method)),
+                PolicyMode = policyMode
+            });
+            return retVal;
+        }
+
+        /// <summary>
+        /// Adds a rule for a property given as PropertyInfo; a property of a generic type definition (List&lt;&gt;.Count)
+        /// covers all constructions of the type. Like the other overloads, the opposite access mode gets the opposite rule
+        /// </summary>
+        public static ScriptingPolicy WithPropertyAccessRestriction(this ScriptingPolicy policy,
+            PropertyInfo property, PropertyAccessMode accessMode, PolicyMode policyMode)
+        {
+            if (property == null)
+            {
+                throw new ArgumentNullException(nameof(property));
+            }
+
+            var retVal = AsModifyable(policy);
+            retVal.AddPolicy(new PropertyAccessRestriction
+            {
+                Property = property,
+                PolicyMode = policyMode,
+                AccessMode = accessMode
+            });
+            var reverse = policyMode == PolicyMode.Deny ? PolicyMode.Allow : policyMode == PolicyMode.Allow ? PolicyMode.Deny : PolicyMode.Default;
+            var reverseAccess = ~accessMode;
+            if ((reverseAccess & PropertyAccessMode.Any) != 0)
+            {
+                retVal.AddPolicy(new PropertyAccessRestriction
+                {
+                    Property = property,
+                    PolicyMode = reverse,
+                    AccessMode = reverseAccess
+                });
+            }
+
+            return retVal;
+        }
+
         public static ScriptingPolicy WithTypeRestriction(this ScriptingPolicy policy,
             Type t, TypeAccessMode accessMode, PolicyMode policyMode)
         {

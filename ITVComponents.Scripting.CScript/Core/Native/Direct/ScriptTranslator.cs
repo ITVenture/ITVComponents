@@ -6,6 +6,9 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
 using ITVComponents.Scripting.CScript.Core.Native.Collectible;
+using ITVComponents.Scripting.CScript.Exceptions;
+using ITVComponents.Scripting.CScript.Security;
+using ITVComponents.Scripting.CScript.Security.Restrictions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
@@ -64,7 +67,24 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
         /// <exception cref="CompilationErrorException">the script has compile errors</exception>
         public static DirectScript Translate(Compilation compilation, Type globalsType, Type resultType, string description)
         {
-            var lambda = TranslateToLambda(compilation, globalsType, resultType);
+            return Translate(compilation, globalsType, resultType, description, null);
+        }
+
+        /// <summary>
+        /// Translates a script compilation into a runnable script, checking every type and member it uses against a policy
+        /// </summary>
+        /// <param name="compilation">the script compilation</param>
+        /// <param name="globalsType">the type of the globals-object, or null when the script has none</param>
+        /// <param name="resultType">the type of the value the script yields</param>
+        /// <param name="description">what the script is, for diagnostics</param>
+        /// <param name="policy">the policy the script must keep, or null for none</param>
+        /// <returns>the script</returns>
+        /// <exception cref="NotTranslatableException">the script uses something the translation does not support</exception>
+        /// <exception cref="ScriptSecurityException">the script uses something the policy denies</exception>
+        /// <exception cref="CompilationErrorException">the script has compile errors</exception>
+        public static DirectScript Translate(Compilation compilation, Type globalsType, Type resultType, string description, ScriptingPolicy policy)
+        {
+            var lambda = TranslateToLambda(compilation, globalsType, resultType, policy);
             return new DirectScript(lambda.Compile(), description);
         }
 
@@ -77,6 +97,24 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
         /// <returns>the lambda</returns>
         public static Expression<Func<object, object>> TranslateToLambda(Compilation compilation, Type globalsType, Type resultType)
         {
+            return TranslateToLambda(compilation, globalsType, resultType, null);
+        }
+
+        /// <summary>
+        /// Translates a script compilation into a lambda, checking every type and member it uses against a policy
+        /// </summary>
+        /// <param name="compilation">the script compilation</param>
+        /// <param name="globalsType">the type of the globals-object, or null when the script has none</param>
+        /// <param name="resultType">the type of the value the script yields</param>
+        /// <param name="policy">the policy the script must keep, or null for none</param>
+        /// <returns>the lambda</returns>
+        /// <remarks>
+        /// The check runs on what roslyn bound, so it sees every member the code really uses, also those that do not show
+        /// in its text (extension methods behind <c>.Where(...)</c>, operators, user-defined conversions). Members of
+        /// anonymous types, tuples and arrays, and the reads of typed <c>Global.X</c>, are not checked
+        /// </remarks>
+        public static Expression<Func<object, object>> TranslateToLambda(Compilation compilation, Type globalsType, Type resultType, ScriptingPolicy policy)
+        {
             var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
             if (errors.Length != 0)
             {
@@ -84,7 +122,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             }
 
             compilation = ReturnTrailingExpression(compilation, resultType);
-            return new Translation(compilation, globalsType).Run();
+            return new Translation(compilation, globalsType, policy).Run();
         }
 
         /// <summary>
@@ -133,6 +171,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             private readonly SemanticModel model;
             private readonly SymbolResolver resolver;
             private readonly Type globalsType;
+            private readonly ScriptingPolicy policy;
             private readonly ParameterExpression globalsParameter = LinqExpression.Parameter(typeof(object), "globals");
             private readonly ParameterExpression host;
             private readonly Dictionary<ISymbol, ParameterExpression> variables = new(SymbolEqualityComparer.Default);
@@ -142,10 +181,11 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             private readonly Stack<LinqExpression> conditionalInstances = new();
             private IOperation current;
 
-            public Translation(Compilation compilation, Type globalsType)
+            public Translation(Compilation compilation, Type globalsType, ScriptingPolicy policy)
             {
                 this.compilation = compilation;
                 this.globalsType = globalsType;
+                this.policy = policy;
                 model = compilation.GetSemanticModel(compilation.SyntaxTrees.Last());
                 resolver = new SymbolResolver(compilation);
                 host = globalsType != null ? LinqExpression.Variable(globalsType, "host") : null;
@@ -207,6 +247,106 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                 body.Add(LinqExpression.Label(returnTarget, LinqExpression.Constant(null)));
                 var block = LinqExpression.Block(typeof(object), scopes.Pop(), body);
                 return LinqExpression.Lambda<Func<object, object>>(block, "script", new[] { globalsParameter });
+            }
+
+            /// <summary>
+            /// Throws when the policy denies a call. The accessor of typed <c>Global.X</c>-reads is part of the host, not of
+            /// the script, and stays allowed
+            /// </summary>
+            private void DemandMethod(MethodInfo method, Type receiverType, TypeAccessMode accessMode)
+            {
+                if (policy == null || method == null
+                    || method.DeclaringType == typeof(NativeScriptObjectHelper) && method.Name == GlobalAccessRewriter.AccessorName)
+                {
+                    return;
+                }
+
+                if (policy.IsDeniedFor(method, receiverType, accessMode))
+                {
+                    throw Denied($"the method {method.DeclaringType}.{method.Name}");
+                }
+            }
+
+            private void DemandProperty(PropertyInfo property, Type receiverType, IOperation reference)
+            {
+                if (policy == null)
+                {
+                    return;
+                }
+
+                var (read, write) = AccessOf(reference);
+                var mode = (read ? PropertyAccessMode.Read : PropertyAccessMode.None) | (write ? PropertyAccessMode.Write : PropertyAccessMode.None);
+                if (policy.IsDeniedFor(property, receiverType, mode, (property.GetMethod ?? property.SetMethod)?.IsStatic ?? false))
+                {
+                    throw Denied($"{(write ? "writing" : "reading")} the property {property.DeclaringType}.{property.Name}");
+                }
+            }
+
+            private void DemandField(FieldInfo field, Type receiverType, IOperation reference)
+            {
+                if (policy == null)
+                {
+                    return;
+                }
+
+                var (read, write) = AccessOf(reference);
+                var mode = (read ? FieldAccessMode.Read : FieldAccessMode.None) | (write ? FieldAccessMode.Write : FieldAccessMode.None);
+                if (policy.IsDeniedFor(field, receiverType, mode))
+                {
+                    throw Denied($"{(write ? "writing" : "reading")} the field {field.DeclaringType}.{field.Name}");
+                }
+            }
+
+            private void DemandConstruct(Type type)
+            {
+                if (policy != null && policy.IsDenied(type, TypeAccessMode.Construct, policy.CreateNewInstances))
+                {
+                    throw Denied($"creating an instance of {type}");
+                }
+            }
+
+            /// <summary>
+            /// typeof(X) is checked like a type literal of CScript: against TypeLoading, or the policy mode when that is not set
+            /// </summary>
+            private void DemandTypeLiteral(Type type)
+            {
+                if (policy == null)
+                {
+                    return;
+                }
+
+                var start = policy.TypeLoading != PolicyMode.Default ? policy.TypeLoading : policy.PolicyMode;
+                if (policy.IsDenied(type.Assembly, start) || policy.IsDenied(type, TypeAccessMode.Direct, start))
+                {
+                    throw Denied($"the type {type}");
+                }
+            }
+
+            private ScriptSecurityException Denied(string what)
+            {
+                return new ScriptSecurityException($"Access to {what} was denied by policy (at «{Excerpt(current?.Syntax)}»).");
+            }
+
+            /// <summary>
+            /// Whether a member reference is read, written or both: the target of an assignment is written, the target of a
+            /// compound assignment, of ++/-- and a ref-argument is read and written, an out-argument is written
+            /// </summary>
+            private static (bool Read, bool Write) AccessOf(IOperation reference)
+            {
+                switch (reference.Parent)
+                {
+                    case ISimpleAssignmentOperation assignment when assignment.Target == reference:
+                        return (false, true);
+                    case ICompoundAssignmentOperation compound when compound.Target == reference:
+                    case IIncrementOrDecrementOperation:
+                        return (true, true);
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Out }:
+                        return (false, true);
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref }:
+                        return (true, true);
+                    default:
+                        return (true, false);
+                }
             }
 
             private static string Excerpt(SyntaxNode node)
@@ -515,7 +655,10 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                     case IFieldReferenceOperation field when field.Field.ContainingType?.IsScriptClass == true:
                         return Variable(field.Field);
                     case IFieldReferenceOperation field:
-                        return LinqExpression.Field(field.Field.IsStatic ? null : Expr(field.Instance), resolver.GetField(field.Field));
+                        var fieldInfo = resolver.GetField(field.Field);
+                        var fieldInstance = field.Field.IsStatic ? null : Expr(field.Instance);
+                        DemandField(fieldInfo, fieldInstance?.Type, field);
+                        return LinqExpression.Field(fieldInstance, fieldInfo);
                     case IPropertyReferenceOperation property:
                         return Property(property);
                     case IArrayElementReferenceOperation element:
@@ -556,7 +699,9 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                     case IInterpolatedStringOperation interpolated:
                         return InterpolatedString(interpolated);
                     case ITypeOfOperation typeOf:
-                        return LinqExpression.Constant(resolver.GetType(typeOf.TypeOperand), typeof(Type));
+                        var typeLiteral = resolver.GetType(typeOf.TypeOperand);
+                        DemandTypeLiteral(typeLiteral);
+                        return LinqExpression.Constant(typeLiteral, typeof(Type));
                     case IDefaultValueOperation defaultValue:
                         return LinqExpression.Default(resolver.GetType(defaultValue.Type));
                     case IIsTypeOperation isType:
@@ -661,12 +806,14 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                                        ?? target.GetMethods(BindingFlags.Public | BindingFlags.Static).FirstOrDefault(m => m.Name == "op_Implicit" && m.ReturnType == target
                                            && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType.IsAssignableFrom(operand.Type))
                                        ?? throw new NotTranslatableException($"the conversion of {operand.Type} to {target}");
+                    DemandMethod(spanOperator, null, TypeAccessMode.StaticMethod);
                     return LinqExpression.Call(spanOperator, ConvertTo(operand, spanOperator.GetParameters()[0].ParameterType));
                 }
 
                 if (conversion.Conversion.IsUserDefined)
                 {
                     var method = (MethodInfo)resolver.GetMethod(conversion.Conversion.MethodSymbol);
+                    DemandMethod(method, null, TypeAccessMode.StaticMethod);
                     return conversion.IsChecked ? LinqExpression.ConvertChecked(operand, target, method) : LinqExpression.Convert(operand, target, method);
                 }
 
@@ -704,6 +851,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             {
                 var info = resolver.GetProperty(property.Property);
                 var instance = property.Property.IsStatic ? null : Expr(property.Instance);
+                DemandProperty(info, instance?.Type, property);
                 if (instance != null && info.DeclaringType != null && !info.DeclaringType.IsAssignableFrom(instance.Type))
                 {
                     instance = LinqExpression.Convert(instance, info.DeclaringType);
@@ -753,10 +901,13 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                 var arguments = Arguments(invocation.Arguments, method.GetParameters());
                 if (method.IsStatic)
                 {
+                    var isExtension = invocation.TargetMethod.IsExtensionMethod && arguments.Length != 0;
+                    DemandMethod(method, isExtension ? arguments[0].Type : null, isExtension ? TypeAccessMode.Extension : TypeAccessMode.StaticMethod);
                     return LinqExpression.Call(method, arguments);
                 }
 
                 var instance = Expr(invocation.Instance);
+                DemandMethod(method, instance.Type, TypeAccessMode.InstanceMethod);
                 if (method.DeclaringType != null && method.DeclaringType != instance.Type && (instance.Type.IsValueType || !method.DeclaringType.IsAssignableFrom(instance.Type)))
                 {
                     instance = LinqExpression.Convert(instance, method.DeclaringType);
@@ -768,6 +919,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             private LinqExpression Binary(BinaryOperatorKind kind, LinqExpression left, LinqExpression right, IMethodSymbol operatorMethod, bool isChecked, ITypeSymbol resultType)
             {
                 var method = operatorMethod != null ? (MethodInfo)resolver.GetMethod(operatorMethod) : null;
+                DemandMethod(method, null, TypeAccessMode.StaticMethod);
                 if (method == null && kind == BinaryOperatorKind.Add && (left.Type == typeof(string) || right.Type == typeof(string)))
                 {
                     // string concatenation, as the C# compiler builds it for expression trees
@@ -849,6 +1001,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             {
                 var operand = Expr(unary.Operand);
                 var method = unary.OperatorMethod != null ? (MethodInfo)resolver.GetMethod(unary.OperatorMethod) : null;
+                DemandMethod(method, null, TypeAccessMode.StaticMethod);
                 return unary.OperatorKind switch
                 {
                     UnaryOperatorKind.Not => LinqExpression.Not(operand, method),
@@ -929,6 +1082,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
             private LinqExpression ObjectCreation(IObjectCreationOperation creation)
             {
                 var type = resolver.GetType(creation.Type);
+                DemandConstruct(type);
                 NewExpression newExpression;
                 if (creation.Constructor == null || creation.Constructor.IsImplicitlyDeclared && type.IsValueType && creation.Arguments.Length == 0)
                 {
@@ -957,12 +1111,14 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                         if (assignment.Target is IPropertyReferenceOperation property)
                         {
                             var info = resolver.GetProperty(property.Property);
+                            DemandProperty(info, type, assignment.Target);
                             member = info;
                             memberType = info.PropertyType;
                         }
                         else
                         {
                             var info = resolver.GetField(((IFieldReferenceOperation)assignment.Target).Field);
+                            DemandField(info, type, assignment.Target);
                             member = info;
                             memberType = info.FieldType;
                         }
@@ -980,6 +1136,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                     {
                         current = add;
                         var method = (MethodInfo)resolver.GetMethod(add.TargetMethod);
+                        DemandMethod(method, type, method.IsStatic ? TypeAccessMode.Extension : TypeAccessMode.InstanceMethod);
                         elements.Add(LinqExpression.ElementInit(method, Arguments(add.Arguments, method.GetParameters())));
                     }
 
@@ -1049,6 +1206,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native.Direct
                     case IMethodReferenceOperation methodReference when !IsExpressionType(targetType):
                         var method = resolver.GetMethod(methodReference.Method) as MethodInfo
                                      ?? throw new NotTranslatableException("a constructor as method group");
+                        DemandMethod(method, method.IsStatic ? null : resolver.GetType(methodReference.Instance?.Type), method.IsStatic ? TypeAccessMode.StaticMethod : TypeAccessMode.InstanceMethod);
                         if (method.IsStatic)
                         {
                             return LinqExpression.Constant(method.CreateDelegate(targetType), targetType);

@@ -12038,3 +12038,70 @@ Knotens; eine fest gebaute, gesperrte Policy (`Lock()`) wiederverwenden.
 `LazyMethod.CanExecute` prüft nur die Zahl der Argumente, nicht den Typ des Ziels. Unter derselben Policy kann ein
 gespeicherter Methodenaufruf deshalb auf ein Objekt eines abgeleiteten Typs treffen, dessen Typ-Regeln
 (`TypeAccessRestriction` auf den Laufzeittyp) dann nicht erneut geprüft werden.
+
+
+## 158. Policy für direkt übersetzte Skripte (Regelwerk-Mechanismus) — **additiv; kein Schema-Change; Matching etwas strenger**
+
+### 158.1 Was neu ist
+
+Die bestehende `ScriptingPolicy` aus CScript gilt jetzt auch für den Direkt-Übersetzer (§155). Geprüft wird beim
+Übersetzen, also bevor etwas läuft, und zwar auf dem, was Roslyn gebunden hat: Methoden (auch Erweiterungsmethoden
+hinter `.Where(...)`), benutzerdefinierte Operatoren und Umwandlungen, Properties und Indexer, Felder, Konstruktoren und
+`typeof`. Lesen und Schreiben sind getrennt (Zuweisung = Schreiben, `+=`/`++`/`ref` = beides, `out` = Schreiben). Ein
+Verbot wirft `ScriptSecurityException` mit Fundstelle.
+
+Eine Whitelist ist `new ScriptingPolicy { PolicyMode = PolicyMode.Deny }` plus Allow-Regeln, danach `Lock()`.
+
+Aufruf: neue Überladungen `NativeScriptHelper.RunLinqQuery(…, mode, policy)` (beide Formen),
+`CompileExpression<T>(…, mode, policy)` und `ScriptTranslator.Translate/TranslateToLambda(…, policy)`. Mit Policy gilt:
+
+- Es wird immer direkt übersetzt, **nie kompiliert**: `Compile` ergibt `ArgumentException`, `PreferDirect` verhält sich
+  wie `DirectOnly`. Nicht Übersetzbares schlägt mit `NotTranslatableException` fehl.
+- Die Policy muss gesperrt sein (`Lock()`), sonst `ArgumentException`.
+- Die Policy steht im Pufferschlüssel (`ScriptingPolicy.Identity`, neu; eine Kopie hat eine eigene). Derselbe Text
+  unter einer anderen Policy wird neu übersetzt und geprüft.
+
+Nicht geprüft: Member anonymer Typen, Tupel, Arrays und das Lesen über typisiertes `Global.X`
+(`NativeScriptObjectHelper.GetGlobalArgument`). `Inject<T>()` und `ServiceProvider` werden geprüft wie jeder andere
+Member.
+
+### 158.2 Reihenfolge der Prüfung
+
+`ScriptingPolicy.IsDeniedFor(…)` (neu, für Methoden, Properties und Felder) prüft gegen den statischen Typ statt gegen
+ein Laufzeitobjekt: zuerst der deklarierende Typ (bei Erweiterungsmethoden als `StaticMethod`), dann der Typ, auf dem
+zugegriffen wird (bei Erweiterungen als `Extension`), dann die Regeln auf dem Member selbst. Die spezifischste
+ausdrückliche Regel gewinnt; innerhalb einer Stufe die zuletzt hinzugefügte.
+
+Achtung: Eine `TypeAccessRestriction` gilt auch für alle abgeleiteten Typen (`IsAssignableFrom`). Ein Allow auf
+`object` gibt damit alles frei.
+
+### 158.3 Regeln auf generischen Definitionen
+
+Eine Regel auf einer generischen Methodendefinition (`Queryable.Where<>`) oder auf einem Member einer generischen
+Typdefinition (`List<>.Count`) gilt für **jede** Konstruktion. Eine Regel auf einem konstruierten Member
+(`Where<Order>`) gilt nur genau dafür. Neue Builder: `WithMethodAccessRestriction(MethodInfo, PolicyMode)` und
+`WithPropertyAccessRestriction(PropertyInfo, PropertyAccessMode, PolicyMode)`. Das gilt auch im Interpreter.
+
+### 158.4 Was sich am Interpreter ändert
+
+- `MethodHelper.IsDerivedMethodOf` warf bei einer Regel auf einer Interface-Methode eine `ArgumentException`, sobald
+  ein Member eines Typs geprüft wurde, der das Interface nicht implementiert (`GetInterfaceMap`). Jetzt trifft die Regel
+  dort einfach nicht zu.
+- `MethodHelper.IsDerivedPropertyOf` meldete „abgeleitet“, wenn die beiden Properties keinen gemeinsamen Accessor
+  hatten. Eine Regel auf einer get-only-Property traf so jede set-only-Property. Das ist behoben.
+- Der Test-Helfer `InterpreterSecurityTest.AssertThrows` verlangt jetzt `ScriptSecurityException` statt irgendeiner
+  `ScriptException`, damit ein Folgefehler nicht als Sperre durchgeht.
+
+### 158.5 Was zu tun ist
+
+Nichts. Die bisherigen Signaturen bleiben und bedeuten „ohne Policy“.
+
+### 158.6 Was offen bleibt
+
+- Operatoren und Umwandlungen werden wie statische Methoden ihres Typs geprüft. Unter einer Whitelist müssen sie
+  freigegeben sein (z.B. `DateTime`/`decimal`). Ob sie für erlaubte Typen automatisch gelten sollen, wird beim
+  Report-Designer entschieden.
+- Im Interpreter prüfen die bisherigen Methoden-, Property-, Feld- und Event-Prüfungen bei abweichendem Zieltyp den
+  **Zieltyp ein zweites Mal** statt des deklarierenden Typs (`if (targetType != X.DeclaringType) CheckAccess(targetType, …)`).
+  Regeln auf dem deklarierenden Typ (z.B. der Klasse einer Erweiterungsmethode) greifen dort deshalb nicht. Das ist
+  unverändert geblieben, weil eine Korrektur das Verhalten bestehender Policies ändert.
