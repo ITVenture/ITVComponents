@@ -27,6 +27,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
 using Microsoft.CodeAnalysis.Scripting;
 using ITVComponents.Scripting.CScript.Core.Native.Collectible;
+using ITVComponents.Scripting.CScript.Core.Native.Direct;
 
 namespace ITVComponents.Scripting.CScript.Core.Native
 {
@@ -156,6 +157,21 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <returns>the result of the compiled and executed method</returns>
         public static object RunLinqQuery(string configuration, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider = null)
         {
+            return RunLinqQuery(configuration, label, expression, arguments, serviceProvider, NativeScriptMode.Compile);
+        }
+
+        /// <summary>
+        /// Runs a linq-query, compiled or translated directly into an expression tree
+        /// </summary>
+        /// <param name="configuration">the configuration that is used for compiling the provided linq-query</param>
+        /// <param name="label">the label of the script: a changed text under the same label replaces the previous version. May be null</param>
+        /// <param name="expression">the expression to run on the target object</param>
+        /// <param name="arguments">arguments for the query. each property of the given object will lead to a parameter of the resulting method</param>
+        /// <param name="serviceProvider">optional service-provider the script may resolve services from through <c>Inject&lt;T&gt;()</c>. Pass a scope, not the root provider, or scoped services stay unreachable</param>
+        /// <param name="mode">how the script is run</param>
+        /// <returns>the result of the executed script</returns>
+        public static object RunLinqQuery(string configuration, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider, NativeScriptMode mode)
+        {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
             var dic = new ExpandoObject();
@@ -166,7 +182,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
 
             var globals = new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider };
-            string variant = Variant(expression, idic);
+            string variant = Variant(expression, idic, mode);
             return RunCompiled(configuration, compile => cfg.GetOrAddScript(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
             {
                 lock (cfg)
@@ -177,7 +193,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     }
                 }
 
-                return CompileWithTypedGlobals(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic);
+                return CompileScript(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic, mode);
             }, globals);
         }
 
@@ -194,6 +210,23 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <returns>the result of the compiled and executed method</returns>
         public static object RunLinqQuery(string configuration, object target, string nameOfTarget, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider = null)
         {
+            return RunLinqQuery(configuration, target, nameOfTarget, label, expression, arguments, serviceProvider, NativeScriptMode.Compile);
+        }
+
+        /// <summary>
+        /// Runs a linq-query on a target object, compiled or translated directly into an expression tree
+        /// </summary>
+        /// <param name="configuration">the configuration that is used for compiling the provided linq-query</param>
+        /// <param name="target">the target object on which to run the query</param>
+        /// <param name="nameOfTarget">the name of the parameter holding the target-object</param>
+        /// <param name="label">the label of the script: a changed text under the same label replaces the previous version. May be null</param>
+        /// <param name="expression">the expression to run on the target object</param>
+        /// <param name="arguments">arguments for the query. each property of the given object will lead to a parameter of the resulting method</param>
+        /// <param name="serviceProvider">optional service-provider the script may resolve services from through <c>Inject&lt;T&gt;()</c>. Pass a scope, not the root provider, or scoped services stay unreachable</param>
+        /// <param name="mode">how the script is run</param>
+        /// <returns>the result of the executed script</returns>
+        public static object RunLinqQuery(string configuration, object target, string nameOfTarget, string label, string expression, IDictionary<string, object> arguments, IServiceProvider serviceProvider, NativeScriptMode mode)
+        {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
             var dic = new ExpandoObject();
@@ -205,7 +238,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
             }
 
             var globals = new NativeScriptObjectHelper { Global = idic, ServiceProvider = serviceProvider };
-            string variant = Variant(expression, idic);
+            string variant = Variant(expression, idic, mode);
             return RunCompiled(configuration, compile => cfg.GetOrAddScript(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
             {
                 lock (cfg)
@@ -217,7 +250,7 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     }
                 }
 
-                return CompileWithTypedGlobals(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic);
+                return CompileScript(Describe(configuration, label, roslynHash), expression, BuildOptions(cfg), idic, mode);
             }, globals);
         }
 
@@ -249,9 +282,24 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <returns>an Expression object</returns>
         public static Expression<T> CompileExpression<T>(string configuration, string label, string expression)
         {
+            return CompileExpression<T>(configuration, label, expression, NativeScriptMode.Compile);
+        }
+
+        /// <summary>
+        /// Builds an expression from c# code, compiled or translated directly
+        /// </summary>
+        /// <typeparam name="T">the expected expression-type</typeparam>
+        /// <param name="configuration">the configuration name to use for the given expression</param>
+        /// <param name="label">the label of the expression: a changed text under the same label replaces the previous version. May be null</param>
+        /// <param name="expression">the expression as string</param>
+        /// <param name="mode">how the code is run</param>
+        /// <returns>an Expression object</returns>
+        public static Expression<T> CompileExpression<T>(string configuration, string label, string expression, NativeScriptMode mode)
+        {
             var cfg = configurations.GetOrAdd(configuration, new NativeConfiguration());
             string roslynHash = GetFlatString(expression);
-            return (Expression<T>)RunCompiled(configuration, compile => cfg.GetOrAddExpressionBuilder(label, roslynHash, new Lazy<ICollectibleScript>(compile)), () =>
+            string variant = mode == NativeScriptMode.Compile ? null : $"D{(int)mode}";
+            return (Expression<T>)RunCompiled(configuration, compile => cfg.GetOrAddExpressionBuilder(label, roslynHash, variant, new Lazy<ICollectibleScript>(compile)), () =>
             {
                 lock (cfg)
                 {
@@ -261,7 +309,21 @@ namespace ITVComponents.Scripting.CScript.Core.Native
                     }
                 }
 
-                return CollectibleScript<Expression<T>>.Compile(expression, BuildOptions(cfg), null, Describe(configuration, label, roslynHash));
+                var options = BuildOptions(cfg);
+                string description = Describe(configuration, label, roslynHash);
+                if (mode != NativeScriptMode.Compile)
+                {
+                    try
+                    {
+                        return ScriptTranslator.Translate(ScriptTranslator.CreateCompilation<Expression<T>>(expression, options, null), null, typeof(Expression<T>), description);
+                    }
+                    catch (NotTranslatableException ex) when (mode == NativeScriptMode.PreferDirect)
+                    {
+                        LogEnvironment.LogEvent($"Expression {description} is compiled, it cannot be built directly: {ex.Message}", LogSeverity.Report);
+                    }
+                }
+
+                return CollectibleScript<Expression<T>>.Compile(expression, options, null, description);
             }, null);
         }
 
@@ -361,10 +423,58 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// <summary>
         /// Gets the variant of a script for the types of the values it reads through Global
         /// </summary>
-        private static string Variant(string expression, IDictionary<string, object> values)
+        private static string Variant(string expression, IDictionary<string, object> values, NativeScriptMode mode)
         {
             string signature = GlobalAccessRewriter.GetSignature(expression, values);
-            return signature.Length == 0 ? null : GetFlatString(signature);
+            string retVal = signature.Length == 0 ? null : GetFlatString(signature);
+            return mode == NativeScriptMode.Compile ? retVal : $"D{(int)mode}{retVal}";
+        }
+
+        /// <summary>
+        /// Builds a script the way the mode says: translated directly, compiled, or translated with compiling as fallback
+        /// </summary>
+        private static ICollectibleScript CompileScript(string description, string expression, ScriptOptions options, IDictionary<string, object> values, NativeScriptMode mode)
+        {
+            if (mode == NativeScriptMode.Compile)
+            {
+                return CompileWithTypedGlobals(description, expression, options, values);
+            }
+
+            var prepared = PrepareTypedGlobals(description, expression, options, values);
+            try
+            {
+                return ScriptTranslator.Translate(DirectCompilation(description, expression, options, prepared), typeof(NativeScriptObjectHelper), typeof(object), description);
+            }
+            catch (NotTranslatableException ex) when (mode == NativeScriptMode.PreferDirect)
+            {
+                LogEnvironment.LogEvent($"Script {description} is compiled, it cannot run directly: {ex.Message}", LogSeverity.Report);
+            }
+
+            return CompilePrepared(description, expression, options, prepared);
+        }
+
+        /// <summary>
+        /// Picks the compilation to translate: the one with typed Global-reads, unless it has errors
+        /// </summary>
+        private static Compilation DirectCompilation(string description, string expression, ScriptOptions options, GlobalAccessRewriter.PreparedScript prepared)
+        {
+            if (prepared == null)
+            {
+                return ScriptTranslator.CreateCompilation<object>(expression, options, typeof(NativeScriptObjectHelper));
+            }
+
+            if (prepared.Typed != null)
+            {
+                var errors = prepared.Typed.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+                if (errors.Length == 0)
+                {
+                    return prepared.Typed;
+                }
+
+                LogEnvironment.LogEvent($"Script {description} does not compile with typed Global-reads; it uses them through dynamic: {errors[0]}", LogSeverity.Report);
+            }
+
+            return prepared.Original;
         }
 
         /// <summary>
@@ -373,16 +483,30 @@ namespace ITVComponents.Scripting.CScript.Core.Native
         /// </summary>
         private static ICollectibleScript CompileWithTypedGlobals(string description, string expression, ScriptOptions options, IDictionary<string, object> values)
         {
-            GlobalAccessRewriter.PreparedScript prepared = null;
+            return CompilePrepared(description, expression, options, PrepareTypedGlobals(description, expression, options, values));
+        }
+
+        /// <summary>
+        /// Prepares the compilations with and without typed Global-reads; null when that fails
+        /// </summary>
+        private static GlobalAccessRewriter.PreparedScript PrepareTypedGlobals(string description, string expression, ScriptOptions options, IDictionary<string, object> values)
+        {
             try
             {
-                prepared = GlobalAccessRewriter.Prepare(expression, options, values);
+                return GlobalAccessRewriter.Prepare(expression, options, values);
             }
             catch (Exception ex)
             {
                 LogEnvironment.LogEvent($"Typing the Global-reads of script {description} failed; it is compiled unchanged, using dynamic: {ex.OutlineException()}", LogSeverity.Warning);
+                return null;
             }
+        }
 
+        /// <summary>
+        /// Compiles a prepared script: with typed Global-reads when they compile, otherwise unchanged
+        /// </summary>
+        private static ICollectibleScript CompilePrepared(string description, string expression, ScriptOptions options, GlobalAccessRewriter.PreparedScript prepared)
+        {
             if (prepared?.Typed != null)
             {
                 try

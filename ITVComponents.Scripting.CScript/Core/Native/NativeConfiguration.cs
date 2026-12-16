@@ -91,12 +91,17 @@ namespace ITVComponents.Scripting.CScript.Core.Native
 
         internal Lazy<ICollectibleScript> GetOrAddExpressionBuilder(string label, string roslynHash, Lazy<ICollectibleScript> lazy)
         {
+            return GetOrAddExpressionBuilder(label, roslynHash, null, lazy);
+        }
+
+        internal Lazy<ICollectibleScript> GetOrAddExpressionBuilder(string label, string roslynHash, string variant, Lazy<ICollectibleScript> lazy)
+        {
             if (isDirty)
             {
                 Reset(false);
             }
 
-            return expressionBuilders.GetOrAdd(label, roslynHash, lazy, capacity);
+            return expressionBuilders.GetOrAdd(label, roslynHash, variant, lazy, capacity);
         }
 
         public void AddReference(string reference, bool stubborn = false)

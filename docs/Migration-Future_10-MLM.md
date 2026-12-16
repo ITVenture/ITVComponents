@@ -11893,3 +11893,53 @@ Symboltabellen ein und entfernt sie dort nie. Der Speicher wuchs deshalb mit jed
   der Wachhund das Skript im Log.
 - Beim Testen im Host lohnt ein Blick ins Log auf die drei Meldungen „still loaded after it was retired“,
   „leave the cache before they can run“ und „does not compile with typed Global-reads“.
+
+## 155. Native Skripte ohne Assembly: direkte Übersetzung in Expression-Trees — **kein Schema-Change; additiv, Vorgabe unverändert**
+
+### 155.1 Was neu ist
+
+Der `NativeScriptHelper` kann ein Skript statt zu kompilieren direkt in einen `System.Linq.Expressions`-Baum übersetzen
+(`Core.Native.Direct.ScriptTranslator`). Roslyn bindet den Text wie bisher; erzeugt und geladen wird aber kein
+Assembly. Der Delegat ist eine dynamische Methode, die der GC von selbst einsammelt. Lambdas, die zu
+`Expression<T>` werden, baut die Übersetzung so, wie der C#-Compiler sie baut: Entity Framework sieht denselben Baum.
+
+Drei Stufen (`NativeScriptMode`):
+
+| Stufe | Verhalten |
+|---|---|
+| `Compile` | wie bisher (§154): kompiliert, entladbar. **Vorgabe.** |
+| `PreferDirect` | direkt übersetzt; geht das nicht, wird kompiliert. Im Log steht dann eine `Report`-Zeile „Script … is compiled, it cannot run directly: …“ mit dem Konstrukt, das es verhindert hat. |
+| `DirectOnly` | nur direkt; geht das nicht, schlägt der Aufruf mit `NotTranslatableException` fehl. |
+
+### 155.2 Wo die Stufe gewählt wird
+
+- **Diagnose-Abfragen:** im Direktiven-Block neben `U:` und `R:`, z.B. `/*#@#{M:PreferDirect}#@#*/`. Anders als
+  `U:`/`R:` gilt `M:` nur für **diese** Abfrage und leert keinen Puffer. Unbekannte Werte ergeben eine Warnung, die
+  Abfrage wird dann kompiliert.
+- **Eigener Code:** neue Überladungen `RunLinqQuery(…, serviceProvider, mode)` (beide Formen) und
+  `CompileExpression<T>(configuration, label, expression, mode)`. Die bisherigen Signaturen bleiben und bedeuten
+  `Compile`.
+- Die Stufe gehört zum Pufferschlüssel: dieselbe Abfrage mit `Compile` und mit `PreferDirect` sind zwei Einträge.
+
+Hinweis: Die generischen FK-Abfragen laufen schon lange nicht mehr über Skripte, sondern über `QueryAndSort` mit
+fertigen Expression-Trees. Für sie gibt es nichts umzustellen.
+
+### 155.3 Was direkt geht
+
+Felder und lokale Variablen, Zuweisungen (auch zusammengesetzte, `++`/`--`), Methoden- und Erweiterungsaufrufe
+(auch mit `out`), Eigenschaften und Indexer, Operatoren (auch benutzerdefinierte, `decimal`, `DateTime`, Enums,
+Nullable), Umwandlungen, `??`, `?.`, `?:`, `is`-Muster (Typ, Deklaration, Konstante, `not`, `and`/`or`,
+Vergleich), interpolierte Strings, Objekt-, Listen- und Array-Initialisierer, Tupel, Lambdas (als Delegat und als
+`Expression<T>`, auch geschachtelt), Abfrage-Syntax, `if`, `while`/`do`, `for`, `foreach`, `break`/`continue`,
+`throw`, `typeof`/`default`/`nameof`, `Inject<T>()` und typisiertes `Global.X` (§154).
+
+### 155.4 Was (noch) nicht direkt geht
+
+`dynamic` (also auch CScript-Objektliterale in `Global`), **anonyme Typen** (folgt als nächster Schritt),
+`await`, lokale Funktionen, `try`/`using`/`lock`/`switch`, `goto`, `yield`, Methoden- oder Typdeklarationen im
+Skript. Mit `PreferDirect` werden solche Skripte kompiliert, mit `DirectOnly` schlagen sie fehl.
+
+### 155.5 Für eigenen Code
+
+Nichts anzupassen. Wer eine Diagnose-Abfrage ohne Assembly laufen lassen will, setzt `M:PreferDirect` und prüft im
+Log, ob sie direkt läuft.

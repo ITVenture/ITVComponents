@@ -257,17 +257,17 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Extensions
         public static IEnumerable RunDiagnosticsQuery(this DbContext context, ClaimsPrincipal user, IServiceProvider services, DiagnosticsQueryDefinition query, IDictionary<string, string> arguments)
         {
             var queryText = CreateDiagQuery(context, query, arguments, out var args);
-            return RunQuery(context, query.DiagnosticsQueryName, queryText, RosDiagConfig, args, user, services);
+            return RunQuery(context, query.DiagnosticsQueryName, queryText, RosDiagConfig, args, user, services, GetScriptMode(query.QueryText));
         }
 
         public static IEnumerable RunDiagnosticsQuery(this DbContext context, ClaimsPrincipal user, IServiceProvider services, DiagnosticsQueryDefinition query, IDictionary<string, object> arguments)
         {
             var args = new Dictionary<string, object>(arguments);
             var queryText = CreateDiagQuery(context, query, args);
-            return RunQuery(context, query.DiagnosticsQueryName, queryText, RosDiagConfig, args, user, services);
+            return RunQuery(context, query.DiagnosticsQueryName, queryText, RosDiagConfig, args, user, services, GetScriptMode(query.QueryText));
         }
 
-        private static IEnumerable RunQuery(DbContext context, string queryLabel, string query, string configName, IDictionary<string, object> data, ClaimsPrincipal user, IServiceProvider services)
+        private static IEnumerable RunQuery(DbContext context, string queryLabel, string query, string configName, IDictionary<string, object> data, ClaimsPrincipal user, IServiceProvider services, NativeScriptMode mode)
         {
             data ??= new Dictionary<string, object>();
             data["User"] = user;
@@ -275,7 +275,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Extensions
             // The provider is handed over a second time, outside the Global-bag: it backs the script-side
             // Inject<T>() so a query can pull a service by type instead of resolving it by hand off Services.
             // Every diagnostics caller passes a scope (request/circuit), so scoped services resolve.
-            return (IEnumerable)NativeScriptHelper.RunLinqQuery(configName, context, "Db", queryLabel, query, data, services);
+            return (IEnumerable)NativeScriptHelper.RunLinqQuery(configName, context, "Db", queryLabel, query, data, services, mode);
         }
 
         private static string CreateDiagQuery(DbContext context, DiagnosticsQueryDefinition query, IDictionary<string, object> arguments)
@@ -619,6 +619,41 @@ return from t in db.{tableName} where t.{keyColumn} == Id select {att.CompleteSe
             return null;
         }
 
+        /// <summary>
+        /// Reads how a query wants to be run from its directive block: <c>#@#{M:PreferDirect}#@#</c> (next to <c>U:</c>
+        /// and <c>R:</c>). Unlike usings and references, the mode applies to this one query only
+        /// </summary>
+        /// <param name="queryText">the text of the query</param>
+        /// <returns>the mode; <see cref="NativeScriptMode.Compile"/> when none or an unknown one is given</returns>
+        internal static NativeScriptMode GetScriptMode(string queryText)
+        {
+            if (string.IsNullOrEmpty(queryText))
+            {
+                return NativeScriptMode.Compile;
+            }
+
+            var idStart = queryText.IndexOf("#@#{", StringComparison.Ordinal);
+            var idEnd = queryText.IndexOf("}#@#", StringComparison.Ordinal);
+            if (idStart == -1 || idEnd == -1 || idEnd <= idStart)
+            {
+                return NativeScriptMode.Compile;
+            }
+
+            var directives = queryText.Substring(idStart + 4, idEnd - idStart - 4).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var directive in directives.Select(d => d.Trim()).Where(d => d.StartsWith("M:", StringComparison.Ordinal)))
+            {
+                var value = directive.Substring(2).Trim();
+                if (Enum.TryParse<NativeScriptMode>(value, true, out var retVal) && Enum.IsDefined(retVal))
+                {
+                    return retVal;
+                }
+
+                LogEnvironment.LogEvent($"Invalid script mode '{value}' (expected {string.Join("/", Enum.GetNames<NativeScriptMode>())}); the query is compiled.", LogSeverity.Warning, "IWCTEF.ContextExtensions");
+            }
+
+            return NativeScriptMode.Compile;
+        }
+
         private static void ConfigureLinqForContext(DbContext context, string configName, string queryText, out Type contextType)
         {
             contextType = context.GetType();
@@ -652,6 +687,10 @@ return from t in db.{tableName} where t.{keyColumn} == Id select {att.CompleteSe
                             {
                                 LogEnvironment.LogEvent($"Adding Ref: {trimmed.Substring(2)}", LogSeverity.Report, "IWCTEF.ContextExtensions");
                                 NativeScriptHelper.AddReference(configName, trimmed.Substring(2));
+                            }
+                            else if (trimmed.StartsWith("M:"))
+                            {
+                                // the mode applies to this query only, see GetScriptMode
                             }
                             else
                             {
