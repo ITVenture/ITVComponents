@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <Version>5.0.0-PRE309</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RepositoryUrl>https://github.com/ITVenture/ITVComponents</RepositoryUrl>
+    <Description>Report model (bands, loops, sections, positioned elements), layout engine (paged and continuous) and output through ITVComponents.SimpleReporting. The markup is JSON with extensible, registered element kinds.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ITVComponents\ITVComponents.csproj" />
+    <ProjectReference Include="..\ITVComponents.Logging\ITVComponents.Logging.csproj" />
+    <ProjectReference Include="..\ITVComponents.Plugins\ITVComponents.Plugins.csproj" />
+    <ProjectReference Include="..\ITVComponents.SimpleReporting\ITVComponents.SimpleReporting.csproj" />
+  </ItemGroup>
+</Project>

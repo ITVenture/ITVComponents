@@ -12150,3 +12150,61 @@ STATICBIND), `DirectTranslationPolicyTest.Operators_ComeWithTheirType`. CScript-
 ### 159.5 Was zu tun ist
 
 Bestehende Policies mit `PolicyMode.Deny` prüfen (siehe 159.2). Sonst nichts.
+
+## 160. Neues Paket ITVComponents.Reporting: Berichtsmodell und Layout-Engine
+
+Neues Projekt `ITVComponents.Reporting` (net10, ohne UI und EF) mit Testprojekt `ITVComponents.Reporting.Test`, beide in
+`ITVComponents.sln`. Es ist die Grundlage des Report-Designers: ein Berichtsmodell, das als JSON gespeichert wird, eine
+Layout-Engine und die Ausgabe über `ITVComponents.SimpleReporting` (z.B. PDF).
+
+### 160.1 Modell und Markup
+
+- `ReportDefinition`: `FormatVersion`, `Page` (Grösse, Ränder, `Mode`), `Layers`, `PageHeader`, `PageFooter`, `Body`.
+  Alle Masse in **mm**.
+- `IDocumentElement` mit `IFlowElement` (vertikaler Fluss) und `IPositionedElement` (feste Position in einem Band).
+- Mitgelieferte Elemente: `band`, `loop`, `switch`, `section`, `pageBreak`, `text`, `image`, `line`, `frame`; abstrakte
+  Basis `DataSourceElement` für Erweiterungen, die Daten laden.
+- Im JSON trägt jedes Element `"kind"`. Die Zuordnung macht eine **Instanz** von `ReportElementRegistry`:
+  `registry.Register<MeinElement>("meinKind")` schaltet eine Erweiterung ein. Gelesen werden nur registrierte Kinds,
+  und nur an passender Stelle; ein Markup kann keine anderen Typen erzeugen lassen.
+- `ReportMarkup.Write`/`Read`; Fehler als `ReportMarkupException`. Ein Markup einer neueren `FormatVersion` wird
+  abgewiesen.
+
+### 160.2 Ausführung
+
+`ReportExecutionContext` trägt `IServiceProvider`, `IPluginFactory`, den `IExpressionEvaluator`, die Textmessung, die
+Kultur, die Parameter und ein `CancellationToken`. Jedes ausführende Element bekommt ihn. Vorerst gibt es nur den
+`PathExpressionEvaluator` (Pfade, Literale, `!`; ruft nichts auf). Texte enthalten Platzhalter `{Ausdruck}` bzw.
+`{Ausdruck:Format}`, dazu `{#Page}` und `{#PageCount}`.
+
+Der Body läuft vor Seitenkopf und -fuss, im selben Scope: Kopf und Fuss sehen die Daten des Body.
+
+### 160.3 Layout
+
+- **Band:** wächst mit seinem Inhalt; ein wachsendes Element schiebt nur, was horizontal darunter liegt. Optional
+  `MinHeight`/`MaxHeight`.
+- **Text:** `CanGrow`/`CanShrink`, optional `MinHeight`/`MaxHeight`. Was nicht passt, wird nach dem letzten ganzen
+  Wort abgeschnitten und endet mit `Ellipsis` (Vorgabe `...`). Elemente, die über die Maximalhöhe eines Bands gedrückt
+  würden, fallen weg.
+- **Loop:** Kopf wird auf Folgeseiten wiederholt und bleibt mit dem ersten Eintrag zusammen; `Loop.Number`, `Count`,
+  `IsFirst`, `IsLast`, `IsEven`, `IsOdd`; `Empty` bei leerer Quelle.
+- **`PageMode.Continuous`** (Endlospapier): genau eine Seite, so lang wie der Inhalt (`Height` = Mindesthöhe), keine
+  Umbrüche, Fuss direkt nach dem Body.
+- Ein Block, der höher ist als eine Seite, wird nicht geteilt: eigene Seite, unten abgeschnitten, Eintrag in
+  `LayoutDocument.Warnings`.
+
+### 160.4 Ausgabe
+
+`SimpleReportingOutput.RenderAsync(report, context, document)` initialisiert das Dokument, misst mit ihm
+(`DocumentTextMeasurer`) und setzt die Seitengrösse je Seite. `Flush` macht der Aufrufer.
+
+**Falle:** SimpleReporting ersetzt `%pc` und `%cp` in jedem Text, wenn davor ein Leer- oder Satzzeichen steht. Ein
+Benutzertext mit dieser Zeichenfolge wird verfälscht.
+
+### 160.5 Tests
+
+`ITVComponents.Reporting.Test`: 26/26, darunter zwei Ausgaben über den PDF-Generator (seitenweise und endlos).
+
+### 160.6 Was zu tun ist
+
+Nichts. Neues Paket.
