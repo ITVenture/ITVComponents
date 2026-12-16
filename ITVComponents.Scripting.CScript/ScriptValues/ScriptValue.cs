@@ -86,7 +86,7 @@ namespace ITVComponents.Scripting.CScript.ScriptValues
             if (creator != null)
             {
                 bool ok;
-                object retVal = creator.InvokeExecutor(Value, arguments, bypassCompatibilityOnLazyInvokation, out ok);
+                object retVal = creator.InvokeExecutor(Value, arguments, bypassCompatibilityOnLazyInvokation, policy, out ok);
                 if (ok)
                 {
                     return retVal;
@@ -416,7 +416,7 @@ namespace ITVComponents.Scripting.CScript.ScriptValues
 
             if (creator != null)
             {
-                bool ok = creator.CanInvokeExecutor(Value,arguments,bypassCompatibilityOnLazyInvokation);
+                bool ok = creator.CanInvokeExecutor(Value, arguments, bypassCompatibilityOnLazyInvokation, policy);
                 //object retVal = creator.InvokeExecutor(Value, arguments, bypassCompatibilityOnLazyInvokation, out ok);
                 if (ok)
                 {

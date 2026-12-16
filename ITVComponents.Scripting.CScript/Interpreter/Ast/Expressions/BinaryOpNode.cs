@@ -33,7 +33,7 @@ namespace ITVComponents.Scripting.CScript.Ast.Expressions
             if (context.LazyInvokation)
             {
                 object cached = InvokeExecutor(null, new[] { leftValue, rightValue },
-                    context.BypassCompatibilityOnLazyInvokation, out bool ok);
+                    context.BypassCompatibilityOnLazyInvokation, context.Policy, out bool ok);
                 if (ok)
                 {
                     return Literal(context, cached);

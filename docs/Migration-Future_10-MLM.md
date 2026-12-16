@@ -12003,3 +12003,38 @@ Ein Admin an der Spitze bekommt weiterhin **alle** erreichbaren Mandanten als Li
 die bei jeder Prüfung durchsucht wird. Die Abfrage ist jetzt billig, die Listengrösse nicht. Abhilfe wäre, statt
 „alle laden und nachschauen“ gezielt „darf er in diesen einen?“ zu fragen und im Token nur Mitgliedschaften und
 aktuellen Mandanten zu halten (eigener Umbau in `ResolvingPermissionScope`, Token und Middleware).
+
+
+## 157. CScript: der Inline-Cache unterläuft keine Policy mehr — **Sicherheitskorrektur; `IScriptSymbol` geändert (BREAKING nur für eigene Implementierungen)**
+
+### 157.1 Anlass
+
+Mit dem Pragma `"@@LAZYINVOKATION ON"` merkt sich ein Knoten des Interpreters den aufgelösten Aufruf (`LazyMethod`,
+`LazyIndexer`, `LazyConstructor`, `LazyOp`) und ruft ihn beim nächsten Mal direkt auf. `ScriptValue.GetValue` nahm
+diesen Weg **vor** jeder Policy-Prüfung. Der übersetzte Baum ist über Läufe hinweg gepuffert, der Cache hängt am
+Knoten: Lief derselbe Skripttext zuerst unter einer freizügigen Policy und danach unter einer strengeren, rief der
+zweite Lauf den gespeicherten Aufruf ungeprüft auf. Das Pragma setzt das Skript selbst, also genau derjenige, gegen
+den die Policy schützen soll. Nachgewiesen mit `InterpreterSecurityTest.InlineCacheDoesNotBypassPolicy` (vor der
+Korrektur rot).
+
+### 157.2 Was sich ändert
+
+- Ein gespeicherter Executor greift nur noch, wenn er unter **derselben Policy-Instanz** entstanden ist
+  (`ReferenceEquals(executor.Policy, policy)`). Sonst nimmt der Aufruf den normalen, geprüften Weg und legt einen
+  neuen Executor an.
+- `IScriptSymbol.InvokeExecutor` und `CanInvokeExecutor` bekommen die geltende `ScriptingPolicy` als zusätzlichen
+  Parameter. Angepasst sind `ExpressionNode` (Interpreter) und die ANTLR-Kontexte in `ITVScriptingParserExtensions`.
+- Neue Tests `InlineCacheDoesNotBypassPolicy` (Methoden) und `InlineCacheDoesNotBypassConstructPolicy`
+  (Konstruktoren; war schon vorher dicht, bleibt als Absicherung).
+
+### 157.3 Was zu tun ist
+
+Nichts, außer wer `IScriptSymbol` selbst implementiert oder aufruft: dort den Policy-Parameter ergänzen und
+weiterreichen. Wer viele Läufe mit wechselnden Policy-Instanzen hat, verliert bei jedem Wechsel den Cache des
+Knotens; eine fest gebaute, gesperrte Policy (`Lock()`) wiederverwenden.
+
+### 157.4 Was offen bleibt
+
+`LazyMethod.CanExecute` prüft nur die Zahl der Argumente, nicht den Typ des Ziels. Unter derselben Policy kann ein
+gespeicherter Methodenaufruf deshalb auf ein Objekt eines abgeleiteten Typs treffen, dessen Typ-Regeln
+(`TypeAccessRestriction` auf den Laufzeittyp) dann nicht erneut geprüft werden.

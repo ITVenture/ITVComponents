@@ -7,6 +7,7 @@ using Antlr4.Runtime;
 using Antlr4.Runtime.Atn;
 using Antlr4.Runtime.Dfa;
 using ITVComponents.Scripting.CScript.Optimization;
+using ITVComponents.Scripting.CScript.Security;
 using ITVComponents.Scripting.CScript.ScriptValues;
 
 namespace ITVComponents.Scripting.CScript.Core
@@ -40,15 +41,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value,arguments,bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);
@@ -67,15 +68,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);
@@ -94,15 +95,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);
@@ -121,15 +122,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);
@@ -148,15 +149,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);
@@ -175,15 +176,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);
@@ -202,15 +203,15 @@ namespace ITVComponents.Scripting.CScript.Core
                 preferredExecutor = executor;
             }
 
-            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+            public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy)
             {
-                return preferredExecutor != null &&
+                return preferredExecutor != null && ReferenceEquals(preferredExecutor.Policy, policy) &&
                        (bypassCompatibilityCheck || preferredExecutor.CanExecute(value, arguments));
             }
 
-            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, out bool success)
+            public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck, ScriptingPolicy policy, out bool success)
             {
-                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck);
+                success = CanInvokeExecutor(value, arguments, bypassCompatibilityCheck, policy);
                 if (success)
                 {
                     return preferredExecutor.Invoke(value, arguments);

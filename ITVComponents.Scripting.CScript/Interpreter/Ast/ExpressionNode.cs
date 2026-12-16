@@ -1,5 +1,6 @@
 using ITVComponents.Scripting.CScript.Runtime;
 using ITVComponents.Scripting.CScript.Optimization;
+using ITVComponents.Scripting.CScript.Security;
 using ITVComponents.Scripting.CScript.ScriptValues;
 
 namespace ITVComponents.Scripting.CScript.Ast
@@ -41,10 +42,10 @@ namespace ITVComponents.Scripting.CScript.Ast
 
         /// <inheritdoc/>
         public object InvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck,
-            out bool success)
+            ScriptingPolicy policy, out bool success)
         {
             IExecutor executor = preferredExecutor;
-            if (executor != null && (bypassCompatibilityCheck || executor.CanExecute(value, arguments)))
+            if (IsUsable(executor, value, arguments, bypassCompatibilityCheck, policy))
             {
                 success = true;
                 return executor.Invoke(value, arguments);
@@ -55,10 +56,21 @@ namespace ITVComponents.Scripting.CScript.Ast
         }
 
         /// <inheritdoc/>
-        public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck)
+        public bool CanInvokeExecutor(object value, ScriptValue[] arguments, bool bypassCompatibilityCheck,
+            ScriptingPolicy policy)
         {
-            IExecutor executor = preferredExecutor;
-            return executor != null && (bypassCompatibilityCheck || executor.CanExecute(value, arguments));
+            return IsUsable(preferredExecutor, value, arguments, bypassCompatibilityCheck, policy);
+        }
+
+        /// <summary>
+        /// Ein gespeicherter Executor gilt nur unter der Policy-Instanz, unter der er geprueft wurde.
+        /// </summary>
+        private static bool IsUsable(IExecutor executor, object value, ScriptValue[] arguments,
+            bool bypassCompatibilityCheck, ScriptingPolicy policy)
+        {
+            return executor != null
+                   && ReferenceEquals(executor.Policy, policy)
+                   && (bypassCompatibilityCheck || executor.CanExecute(value, arguments));
         }
 
         /// <summary>

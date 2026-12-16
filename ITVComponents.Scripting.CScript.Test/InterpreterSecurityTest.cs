@@ -185,6 +185,50 @@ namespace ITVComponents.Scripting.CScript.Test
                 "Die Meldung soll den Grund nennen.");
         }
 
+        /// <summary>
+        /// Der Inline-Cache (Pragma @@LAZYINVOKATION) darf eine Sperre nicht unterlaufen.
+        /// </summary>
+        /// <remarks>
+        /// Der Cache haengt am Knoten, und der Baum ist ueber Laeufe hinweg gepuffert. Ein
+        /// Executor, der in einem freizuegigen Lauf entstand, darf in einem spaeteren Lauf unter
+        /// einer strengeren Policy nicht ungeprueft weiterlaufen. Das Pragma setzt das Skript
+        /// selbst - also genau der, gegen den die Policy schuetzen soll.
+        /// </remarks>
+        [TestMethod]
+        public void InlineCacheDoesNotBypassPolicy()
+        {
+            var vars = new Dictionary<string, object> { { "foo", new Dictionary<string, object>() } };
+            var denied = ScriptingPolicy.Default
+                .WithMethodAccessRestriction<object>(n => n.ToString(), PolicyMode.Deny);
+            const string script = "\"@@LAZYINVOKATION ON\"; return foo.ToString();";
+
+            Assert.IsNotNull(ScriptInterpreter.ParseBlock(script, Copy(vars)));
+            Assert.ThrowsExactly<ScriptSecurityException>(
+                () => ScriptInterpreter.ParseBlock(script, Copy(vars), policy: denied),
+                "Ein im freizuegigen Lauf gespeicherter Methoden-Executor darf die Sperre nicht umgehen.");
+            Assert.IsNotNull(ScriptInterpreter.ParseBlock(script, Copy(vars)),
+                "Ohne Sperre muss derselbe Baum danach wieder laufen.");
+        }
+
+        /// <summary>
+        /// Wie <see cref="InlineCacheDoesNotBypassPolicy"/>, fuer gespeicherte Konstruktoren.
+        /// </summary>
+        [TestMethod]
+        public void InlineCacheDoesNotBypassConstructPolicy()
+        {
+            var vars = new Dictionary<string, object> { { "SB", typeof(System.Text.StringBuilder) } };
+            var denied = ScriptingPolicy.Default
+                .WithTypeRestriction(typeof(System.Text.StringBuilder), TypeAccessMode.Construct, PolicyMode.Deny);
+            const string script = "\"@@LAZYINVOKATION ON\"; return new SB();";
+
+            Assert.IsInstanceOfType<System.Text.StringBuilder>(ScriptInterpreter.ParseBlock(script, Copy(vars)));
+            Assert.ThrowsExactly<ScriptSecurityException>(
+                () => ScriptInterpreter.ParseBlock(script, Copy(vars), policy: denied),
+                "Ein im freizuegigen Lauf gespeicherter Konstruktor-Executor darf die Sperre nicht umgehen.");
+            Assert.IsInstanceOfType<System.Text.StringBuilder>(ScriptInterpreter.ParseBlock(script, Copy(vars)),
+                "Ohne Sperre muss derselbe Baum danach wieder laufen.");
+        }
+
         private static Dictionary<string, object> Copy(IDictionary<string, object> variables)
         {
             return new Dictionary<string, object>(variables);
