@@ -248,6 +248,22 @@ FROM (
 WHERE x.""__rnk"" = 1";
                     return c.Set<UpwardsRoleUserView<string>>().FromSqlRaw(sql, labelsJson, forTenant, currentTenant);
                 });
+
+            // Die zulaessigen Mandanten einer Menge von Mitgliedschaften, je Mandant einmal. bool_or statt
+            // MAX(CASE …): PostgreSQL hat einen Wahrheitswert. Das ORDER BY bleibt in der Anweisung, damit die
+            // Sortierfolge der Datenbank entscheidet, wie auf SQL Server.
+            bld.ConfigureMethod<Func<DbContext, string, IReadOnlyList<EligibleTenant>>>(
+                GlobalDbObjectNaming.EligibleTenantsMethod,
+                (c, tenantUserIdsJson) =>
+                {
+                    var sql = $@"SELECT t.""TenantId"", t.""TenantName"", t.""DisplayName"",
+       bool_or(e.""MemberTenantId"" = e.""LeafTenantId"") AS ""DirectlyAssigned""
+FROM {c.DelimitedObjectName(GlobalDbObjectNaming.EligibleTenantsFunction)}({{0}}) e
+INNER JOIN {c.DelimitedObjectName("Tenants")} t ON t.""TenantId"" = e.""LeafTenantId""
+GROUP BY t.""TenantId"", t.""TenantName"", t.""DisplayName""
+ORDER BY t.""DisplayName""";
+                    return c.Database.SqlQueryRaw<EligibleTenant>(sql, tenantUserIdsJson).ToList();
+                });
         }
 
         public static void ConfigureChildTenantPermissionMethod(IContextModelBuilderOptions bld)
@@ -332,6 +348,7 @@ WHERE x.""__rnk"" = 1";
             migrationBuilder.Sql(TenantAccessTreeView(schema));
 
             migrationBuilder.Sql(EffectiveTenantUserRolesFunction(schema));
+            migrationBuilder.Sql(EligibleTenantsFunction(schema));
 
             migrationBuilder.Sql(UpwardsRoleTreeFunction(schema,
                 GlobalDbObjectNaming.UpwardsRoleTreeForIdFunction, byLabels: false, leafById: false));
@@ -399,6 +416,7 @@ WHERE x.""__rnk"" = 1";
             migrationBuilder.Sql($@"DROP FUNCTION IF EXISTS ""{schema}"".""{GlobalDbObjectNaming.UpwardsRoleTreeForLabelsFunction}""");
             migrationBuilder.Sql($@"DROP FUNCTION IF EXISTS ""{schema}"".""{GlobalDbObjectNaming.UpwardsRoleTreeForIdByLeafFunction}""");
             migrationBuilder.Sql($@"DROP FUNCTION IF EXISTS ""{schema}"".""{GlobalDbObjectNaming.UpwardsRoleTreeForLabelsByLeafFunction}""");
+            migrationBuilder.Sql($@"DROP FUNCTION IF EXISTS ""{schema}"".""{GlobalDbObjectNaming.EligibleTenantsFunction}""");
             migrationBuilder.Sql($@"DROP FUNCTION IF EXISTS ""{schema}"".""{GlobalDbObjectNaming.EffectiveTenantUserRolesFunction}""");
             // Nach den Sichten, die darauf stehen - die Reihenfolge ist hier nicht bloss Ordnung.
             migrationBuilder.Sql($@"DROP FUNCTION IF EXISTS ""{schema}"".""{UpwardsTenantTreeByLeafFunction}""");
@@ -677,6 +695,39 @@ WHERE x.""__rnk"" = 1";
                          INNER JOIN "{{schema}}"."SecurityRoles" cc ON cc."RoleId" = roro."PermissiveRoleId" AND cc."TenantId" = pp."TenantId"
                      )
                      SELECT DISTINCT e."RoleId" FROM effroles e
+                 $fn$
+                 """;
+
+        /// <summary>
+        /// Die Mandanten, die eine Menge von Mitgliedschaften erreicht, von den Mitgliedschaften NACH UNTEN gerechnet -
+        /// Gegenstueck der T-SQL-Fassung, siehe dort.
+        /// </summary>
+        /// <remarks>
+        /// Die Ids kommen als JSON-Feld herein (<c>openjson … with ([value] int '$')</c> heisst hier
+        /// <c>json_array_elements_text</c> samt Umwandlung). Die Tiefe zaehlt der Waechter mit, wie in jeder Rekursion hier.
+        /// </remarks>
+        private static string EligibleTenantsFunction(string schema)
+            => $$"""
+                 CREATE FUNCTION "{{schema}}"."{{GlobalDbObjectNaming.EligibleTenantsFunction}}"(p_tenant_user_ids text)
+                 RETURNS TABLE("MemberTenantId" integer, "LeafTenantId" integer)
+                 LANGUAGE sql
+                 STABLE
+                 AS $fn$
+                     WITH RECURSIVE down AS (
+                         SELECT tu."TenantId" AS "MemberTenantId", sr."TenantId", sr."RoleId", 1 AS "level"
+                         FROM json_array_elements_text(p_tenant_user_ids::json) ids
+                         INNER JOIN "{{schema}}"."TenantUsers" tu ON tu."TenantUserId" = ids.value::integer
+                         CROSS JOIN LATERAL "{{schema}}"."{{GlobalDbObjectNaming.EffectiveTenantUserRolesFunction}}"(tu."TenantUserId") er
+                         INNER JOIN "{{schema}}"."SecurityRoles" sr ON sr."RoleId" = er."RoleId" AND sr."TenantId" = tu."TenantId"
+                         UNION ALL
+                         SELECT d."MemberTenantId", c."TenantId", c."RoleId",
+                                "{{schema}}"."{{RecursionGuardFunction}}"(d."level" + 1, '{{GlobalDbObjectNaming.EligibleTenantsFunction}}')
+                         FROM down d
+                         INNER JOIN "{{schema}}"."RoleRoles" roro ON roro."PermittedRoleId" = d."RoleId"
+                         INNER JOIN "{{schema}}"."SecurityRoles" c ON c."RoleId" = roro."PermissiveRoleId"
+                         INNER JOIN "{{schema}}"."Tenants" ct ON ct."TenantId" = c."TenantId" AND ct."ParentTenantId" = d."TenantId"
+                     )
+                     SELECT DISTINCT d."MemberTenantId", d."TenantId" FROM down d
                  $fn$
                  """;
 

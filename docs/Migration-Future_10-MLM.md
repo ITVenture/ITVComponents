@@ -11949,3 +11949,57 @@ Skript. Mit `PreferDirect` werden solche Skripte kompiliert, mit `DirectOnly` sc
 
 Nichts anzupassen. Wer eine Diagnose-Abfrage ohne Assembly laufen lassen will, setzt `M:PreferDirect` und prüft im
 Log, ob sie direkt läuft.
+
+
+## 156. Berechtigte Mandanten von den Mitgliedschaften nach unten gerechnet — **Datenbank-Objekte neu aufbauen (`ConfigureViews`); kein Modell-Change**
+
+### 156.1 Anlass
+
+Ohne gültiges Scope-Cookie lief `GetEligibleScopes` (Baum) in einen SQL-Timeout (30 s), gemeldet aus
+`ResolvingPermissionScope.ReadScopeToken`. Die Abfrage verknüpfte `GetUpwardsRoleTreeForLabels(labels, NULL)` mit
+Users/TenantUsers/Tenants. Diese Funktion startet ihre Rekursion ohne Blatt bei **jeder Rolle der Datenbank**, baut
+für jede die Kette nach oben, verknüpft sie mit `UpwardsTenantTree` und filtert erst ganz am Schluss auf den
+Benutzer. Ihre Kosten hängen deshalb an der Grösse des ganzen Baums, nicht am Benutzer: Bei 13 000 Mandanten und
+39 000 Rollen kostete sie **für jeden Benutzer** rund 0,9 Mio. Lesezugriffe und 1,3 s, auch für einen Benutzer mit
+einem einzigen Mandanten. In die EF-Abfrage gefaltet und mit parallelem Plan wurden daraus über 30 s. Das ist kein
+Rückschritt von 5.x: Die 4.x-Funktion kostet auf denselben Daten genau gleich viel; das Cookie hat den Aufruf bisher
+auf einmal pro Sitzung beschränkt.
+
+### 156.2 Was sich ändert
+
+- **Neue Tabellenfunktion `GetEligibleTenantsForTenantUsers(json)`** (SQL Server und PostgreSQL, Name in
+  `GlobalDbObjectNaming.EligibleTenantsFunction`). Sie startet bei den übergebenen **Mitgliedschaften** mit ihren
+  wirksamen Rollen (`GetEffectiveTenantUserRoles`) und läuft nach unten: Rolle P in Mandant T gibt Rolle C in einem
+  **direkten** Unter-Mandanten von T, wenn `RoleRoles(PermittedRoleId = P, PermissiveRoleId = C)` besteht. Das ist
+  dieselbe Kante, die die Aufwärts-Funktionen in der Gegenrichtung gehen. Ergebnis: (MemberTenantId, LeafTenantId).
+- **`GetEligibleScopes` (Benutzerzweig) in zwei Schritten:** zuerst die Mitgliedschafts-Ids über EF, mit dem
+  bisherigen Benutzerfilter (Name, Anmeldetyp) und den Filtern des Kontexts; dann die neue Funktion über
+  `IHierarchySecurityContext.GetEligibleTenants(int[])` bzw. die Methode `GlobalDbObjectNaming.EligibleTenantsMethod`.
+  Je Mandant eine Zeile, `Direct`, wenn eine Mitgliedschaft auf ihm selbst sitzt; Sortierung nach Anzeigename durch
+  die Datenbank wie bisher.
+- Das Ergebnis wird mit `Database.SqlQueryRaw<EligibleTenant>` gelesen. `EligibleTenant` gehört **nicht** zum Modell:
+  Snapshot und Modell-Migrationen ändern sich nicht.
+- `GetUpwardsRoleTreeForLabels` und ihre Schwestern bleiben unverändert; die übrigen Aufrufer übergeben ein Blatt.
+
+### 156.3 Gemessen
+
+- Echte Datenbank (13 014 Mandanten, 39 044 Rollen, 3 621 Mitgliedschaften): gleiche Mandanten für alle 8
+  geprüften Benutzer. Admin an der Spitze (13 045 Mandanten) 1 250 → 480 ms, Benutzer mit einem Mandanten
+  1 308 → 185 ms (Prüf-Funktion mit Kennzeichen statt Ids, sonst gleich).
+- Prüfstand `tools/TreeSecurityBench`, neu `eligible.sql` (beide Datenbanken): keine Abweichung auf `treecheck`
+  (Rollenweitergabe im Mandanten, Benutzer in der Mitte, Verzweigung) und `loadcheck` (10 000 Mandanten, Tiefe 100).
+  SQL Server 2 831 → 3 ms, PostgreSQL 28 → 4 ms.
+- Nebenbei behoben am Prüfstand: die Testdaten kannten `Tenants.Culture` (§106) noch nicht, und `tsqlcheck/dump.sql`
+  griff die `CT…`-Prozeduren per geschachteltem `INSERT … EXEC` ab (gehört nach `procs.sql`).
+
+### 156.4 Was zu tun ist
+
+Eine Migration im Konsumenten, die `ConfigureViews` neu ausführt (wie bei §96/§106). Ohne sie fehlt die Funktion,
+und **jede Mandanten-Auflösung ohne Cookie schlägt fehl** (`Invalid object name …GetEligibleTenantsForTenantUsers`).
+
+### 156.5 Was offen bleibt
+
+Ein Admin an der Spitze bekommt weiterhin **alle** erreichbaren Mandanten als Liste ins Scope-Token (hier 13 045),
+die bei jeder Prüfung durchsucht wird. Die Abfrage ist jetzt billig, die Listengrösse nicht. Abhilfe wäre, statt
+„alle laden und nachschauen“ gezielt „darf er in diesen einen?“ zu fragen und im Token nur Mitgliedschaften und
+aktuellen Mandanten zu halten (eigener Umbau in `ResolvingPermissionScope`, Token und Middleware).

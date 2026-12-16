@@ -180,6 +180,21 @@ FROM (
 WHERE [x].[__rnk] = 1";
                     return c.Set<UpwardsRoleUserView<string>>().FromSqlRaw(sql, labelsJson, forTenant, currentTenant);
                 });
+
+            // The eligible tenants of a set of memberships, once per tenant. A tenant counts as direct when one of
+            // the memberships sits on it; the ORDER BY stays in the statement so the collation decides, as before.
+            bld.ConfigureMethod<Func<DbContext, string, IReadOnlyList<EligibleTenant>>>(
+                GlobalDbObjectNaming.EligibleTenantsMethod,
+                (c, tenantUserIdsJson) =>
+                {
+                    var sql = $@"SELECT t.[TenantId], t.[TenantName], t.[DisplayName],
+       CAST(MAX(CASE WHEN e.[MemberTenantId] = e.[LeafTenantId] THEN 1 ELSE 0 END) AS bit) AS [DirectlyAssigned]
+FROM {c.QualifiedObjectName(GlobalDbObjectNaming.EligibleTenantsFunction)}({{0}}) AS e
+INNER JOIN {c.QualifiedObjectName("Tenants")} AS t ON t.[TenantId] = e.[LeafTenantId]
+GROUP BY t.[TenantId], t.[TenantName], t.[DisplayName]
+ORDER BY t.[DisplayName]";
+                    return c.Database.SqlQueryRaw<EligibleTenant>(sql, tenantUserIdsJson).ToList();
+                });
         }
 
         public static void ConfigureChildTenantPermissionMethod(IContextModelBuilderOptions bld)
@@ -271,6 +286,7 @@ WHERE [x].[__rnk] = 1";
                 migrationBuilder.Sql($@"DROP VIEW if exists [{schema}].[DownwardsTenantTree]");
                 //migrationBuilder.Sql($@"DROP FUNCTION [{schema}].[GetUpwardsRoleTree]");
                 migrationBuilder.Sql($@"DROP FUNCTION if exists [{schema}].[GetUpwardsRoleTreeForLabels]");
+                migrationBuilder.Sql($@"DROP FUNCTION if exists [{schema}].[{GlobalDbObjectNaming.EligibleTenantsFunction}]");
                 migrationBuilder.Sql($@"DROP FUNCTION if exists [{schema}].[GetUpwardsRoleTreeForId]");
                 migrationBuilder.Sql($@"DROP PROCEDURE if exists [{schema}].[GetDownwardsRoleTreeProc]");
                 migrationBuilder.Sql($@"DROP PROCEDURE if exists [{schema}].[GetChildTenantsWithPermsProc]");
@@ -802,6 +818,7 @@ inner join [{schema}].[Users] u on u.id = tu.UserId");
                              )
                              """;
                 migrationBuilder.Sql(effFn);
+                migrationBuilder.Sql(EligibleTenantsFunction(schema));
                 migrationBuilder.Sql(urtIdFunc);
                 migrationBuilder.Sql(urtLblFunc);
                 //migrationBuilder.Sql(urt);
@@ -814,6 +831,42 @@ inner join [{schema}].[Users] u on u.id = tu.UserId");
                 migrationBuilder.Sql(ctwpTi);
             }
         }
+
+        /// <summary>
+        /// The tenants a set of memberships reaches, walked DOWNWARDS from the memberships: a role P held (effectively)
+        /// at tenant T grants every role C at a DIRECT child of T for which RoleRoles(PermittedRoleId = P,
+        /// PermissiveRoleId = C) exists - the very edge GetUpwardsRoleTreeFor* climbs in the other direction.
+        /// </summary>
+        /// <remarks>
+        /// The upward functions without a leaf start at every role of the database and only filter on the user at the
+        /// end; here the anchor is the user's memberships, so the work follows what the user reaches. The tenant depth
+        /// is bounded by SQL Server's default MAXRECURSION (100), like everywhere else in the tree.
+        /// </remarks>
+        /// <param name="schema">the target schema</param>
+        /// <returns>the CREATE FUNCTION statement</returns>
+        private static string EligibleTenantsFunction(string schema)
+            => $$"""
+                 CREATE FUNCTION [{{schema}}].[{{GlobalDbObjectNaming.EligibleTenantsFunction}}](@TenantUserIds nvarchar(max))
+                 RETURNS TABLE
+                 AS
+                 RETURN
+                 (
+                     with down as (
+                         select tu.TenantId as MemberTenantId, sr.TenantId, sr.RoleId
+                         from openjson(@TenantUserIds) with ([value] int '$') ids
+                         inner join [{{schema}}].[TenantUsers] tu on tu.TenantUserId = ids.[value]
+                         cross apply [{{schema}}].[GetEffectiveTenantUserRoles](tu.TenantUserId) er
+                         inner join [{{schema}}].[SecurityRoles] sr on sr.RoleId = er.RoleId and sr.TenantId = tu.TenantId
+                         union all
+                         select d.MemberTenantId, c.TenantId, c.RoleId
+                         from down d
+                         inner join [{{schema}}].[RoleRoles] roro on roro.PermittedRoleId = d.RoleId
+                         inner join [{{schema}}].[SecurityRoles] c on c.RoleId = roro.PermissiveRoleId
+                         inner join [{{schema}}].[Tenants] ct on ct.TenantId = c.TenantId and ct.ParentTenantId = d.TenantId
+                     )
+                     select distinct MemberTenantId, TenantId as LeafTenantId from down
+                 )
+                 """;
 
         private static IQueryable<HierarchyTenantUser> GetRawUserQuery(TargetInterface c, string userId, string currentTenant, out IList<DownwardsUserRoleView<string>> fullUserList)
         {

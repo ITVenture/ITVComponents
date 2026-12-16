@@ -85,6 +85,17 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
         /// <summary>Funktion: die wirksamen Rollen eines Mandanten-Benutzers (Tabellenwert).</summary>
         public const string EffectiveTenantUserRolesFunction = "GetEffectiveTenantUserRoles";
 
+        /// <summary>
+        /// Funktion: die Mandanten, die eine Menge von Mandanten-Benutzern erreicht - von den Mitgliedschaften
+        /// NACH UNTEN gerechnet. Liefert (MemberTenantId, LeafTenantId).
+        /// </summary>
+        /// <remarks>
+        /// Gegenstueck zu <see cref="UpwardsRoleTreeForLabelsFunction"/> ohne Blatt: jene startet ihre Rekursion
+        /// bei JEDER Rolle der Datenbank und filtert erst am Schluss auf den Benutzer. Ihre Kosten wachsen
+        /// deshalb mit der Groesse des ganzen Baums; diese hier nur mit dem, was der Benutzer erreicht.
+        /// </remarks>
+        public const string EligibleTenantsFunction = "GetEligibleTenantsForTenantUsers";
+
         // ---------------------------------------------------------------------------------------
         // Datenbank-Objekte: Prozeduren. Der NAME kann ueber Datenbanken hinweg gleich bleiben, die
         // AUFRUFART nicht - deshalb laeuft der Zugriff darauf zusaetzlich ueber das Methoden-Verzeichnis.
@@ -134,5 +145,15 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
         /// genau das, was die Zusammenfassung auf EINEN Baum-Durchlauf beseitigt hat.
         /// </remarks>
         public const string ClosestUpwardsRoleTreeByLabelsMethod = "ClosestUpwardsRoleTreeByLabels";
+
+        /// <summary>
+        /// Methode: die Mandanten, in die eine Menge von Mandanten-Benutzern wechseln darf, je Mandant einmal,
+        /// nach Anzeigename sortiert (<see cref="TreeShared.Models.VirtualModels.EligibleTenant"/>).
+        /// </summary>
+        /// <remarks>
+        /// Ueber das Verzeichnis, weil die Verdichtung je Datenbank anders geschrieben wird (<c>MAX(CASE …)</c>
+        /// gegenueber <c>bool_or</c>) und das Ergebnis ohne Modell-Typ gelesen wird.
+        /// </remarks>
+        public const string EligibleTenantsMethod = "EligibleTenants";
     }
 }

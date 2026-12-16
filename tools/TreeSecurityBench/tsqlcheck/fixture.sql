@@ -17,7 +17,7 @@ CREATE TABLE Tenants (
     TenantName nvarchar(150) NOT NULL,
     DisplayName nvarchar(1024) NULL,
     TenantPassword nvarchar(125) NULL,
-    TimeZone nvarchar(1024) NULL,
+    TimeZone nvarchar(1024) NULL, Culture nvarchar(20) NULL,
     TenantTypeId int NULL,
     TenantDirty bit NULL,
     ParentTenantId int NULL

@@ -10,7 +10,7 @@ CREATE TABLE "Tenants" (
     "TenantName" character varying(150) NOT NULL,
     "DisplayName" character varying(1024),
     "TenantPassword" character varying(125),
-    "TimeZone" character varying(1024),
+    "TimeZone" character varying(1024), "Culture" character varying(20),
     "TenantTypeId" integer,
     "TenantDirty" boolean,
     "ParentTenantId" integer

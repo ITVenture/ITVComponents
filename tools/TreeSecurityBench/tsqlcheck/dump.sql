@@ -76,34 +76,8 @@ SELECT CONCAT('DRV|', ViewpointTenantId, '|', ChildTenantId, '|',
 FROM #drv
 ORDER BY ChildTenantId, ResultingChildRoleId;
 
-CREATE TABLE #cta (TenantId int, ParentTenantId int, TenantName nvarchar(150), DisplayName nvarchar(1024),
-                   TenantPassword nvarchar(125), TimeZone nvarchar(1024), TenantTypeId int, TenantDirty bit);
-INSERT INTO #cta EXEC GetChildTenantsWithPermsProc @UserId = 'alice', @UserIsLabels = 0,
-                                                   @ViewPointTenantName = 'T1', @RequiredPermissionArray = '["Perm.A"]';
-SELECT CONCAT('CTA|', TenantId, '|', ISNULL(CAST(ParentTenantId AS nvarchar(20)), '-'), '|', TenantName,
-              '|', ISNULL(DisplayName, '-'), '|', ISNULL(TenantPassword, '-'),
-              '|', ISNULL(TimeZone, '-'), '|', ISNULL(CAST(TenantTypeId AS nvarchar(20)), '-'),
-              '|', ISNULL(CAST(CAST(TenantDirty AS int) AS nvarchar(20)), '-'))
-FROM #cta
-ORDER BY TenantId;
-
-CREATE TABLE #ctb (TenantId int, ParentTenantId int, TenantName nvarchar(150), DisplayName nvarchar(1024),
-                   TenantPassword nvarchar(125), TimeZone nvarchar(1024), TenantTypeId int, TenantDirty bit);
-INSERT INTO #ctb EXEC GetChildTenantsWithPermsProc @UserId = 'alice', @UserIsLabels = 0,
-                                                   @ViewPointTenantName = 'T1', @RequiredPermissionArray = '["Perm.B"]';
-SELECT CONCAT('CTB|', TenantId) FROM #ctb ORDER BY TenantId;
-
-CREATE TABLE #ctc (TenantId int, ParentTenantId int, TenantName nvarchar(150), DisplayName nvarchar(1024),
-                   TenantPassword nvarchar(125), TimeZone nvarchar(1024), TenantTypeId int, TenantDirty bit);
-INSERT INTO #ctc EXEC GetChildTenantsWithPermsProc @UserId = 'alice', @UserIsLabels = 0,
-                                                   @ViewPointTenantName = 'T1', @RequiredPermissionArray = '["Perm.C"]';
-SELECT CONCAT('CTC|', TenantId) FROM #ctc ORDER BY TenantId;
-
-CREATE TABLE #ctv (TenantId int, ParentTenantId int, TenantName nvarchar(150), DisplayName nvarchar(1024),
-                   TenantPassword nvarchar(125), TimeZone nvarchar(1024), TenantTypeId int, TenantDirty bit);
-INSERT INTO #ctv EXEC GetChildTenantsWithPermsByVpIdProc @UserId = 'alice', @UserIsLabels = 0,
-                                                         @ViewPointTenantId = 1, @RequiredPermissionArray = '["Perm.A"]';
-SELECT CONCAT('CTV|', TenantId) FROM #ctv ORDER BY TenantId;
+-- CTA/CTB/CTC/CTV: GetChildTenantsWithPerms*Proc laesst sich auf SQL Server nicht per INSERT ... EXEC abgreifen
+-- (die Prozedur macht intern selbst eins, T-SQL verbietet die Schachtelung) - siehe procs.sql.
 
 SELECT CONCAT('EF2|', RoleId) FROM dbo.GetEffectiveTenantUserRoles(2) ORDER BY RoleId;
 

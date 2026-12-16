@@ -124,6 +124,18 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
         public IQueryable<UpwardsRoleUserView<TUserId>> GetClosestUpwardsTenantUserRoles(string[] userLabels,
             string forTenant, int leafTenantId);
 
+        /// <summary>
+        /// The tenants the given tenant-users may switch to: each membership tenant and every tenant below it that
+        /// one of the membership's roles reaches, once per tenant, ordered by display name.
+        /// </summary>
+        /// <param name="tenantUserIds">the memberships to start from; already filtered by the caller</param>
+        /// <returns>the eligible tenants; empty when no id is given</returns>
+        /// <remarks>
+        /// Computed from the memberships DOWNWARDS (<see cref="TreeShared.Helpers.GlobalDbObjectNaming.EligibleTenantsFunction"/>),
+        /// so the cost follows what the user reaches and not the size of the whole tree.
+        /// </remarks>
+        public IReadOnlyList<EligibleTenant> GetEligibleTenants(int[] tenantUserIds);
+
         public IQueryable<UpwardsTenantView> GetAccessibleUpwardsTenants(string[] userLabels, string authenticationType, string leafTenant);
 
         public IQueryable<UpwardsTenantView> GetAccessibleUpwardsTenants(string[] userLabels, string authenticationType, int leafTenantId);

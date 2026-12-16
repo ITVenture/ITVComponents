@@ -1132,13 +1132,18 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.TreeShared
                         .Distinct().ToArray();
                 }
 
-                return (from d in (from t in ctx.Users.Where(UserFilter(userLabels, userAuthenticationType))
-                            .Join(ctx.TenantUsers, UserId, u => u.UserId, (tu, tt) => new{tt.TenantUserId, tt.TenantId})
-                            .Join(ctx.GetUpwardsTenantUserRoles(userLabels,(string)null), l => l.TenantUserId, r => r.TenantUserId, (l,r)=>new{l.TenantUserId, l.TenantId, r.OutermostLeafTenantId})
-                            .Join(ctx.Tenants, l => l.OutermostLeafTenantId, r => r.TenantId, (l,r)=> new {l,r})
-                        select new {t.r.TenantId, t.r.TenantName, t.r.DisplayName, DirectlyAssigned=t.l.TenantId==t.r.TenantId}).Distinct()
-                    orderby d.DisplayName
-                    select new ScopeInfo { ScopeDisplayName = d.DisplayName, ScopeName = d.TenantName, AccessMode = d.DirectlyAssigned?ScopeAccessMode.Direct:ScopeAccessMode.Inherited}).ToArray();
+                // Two steps instead of one query around GetUpwardsRoleTreeForLabels(labels, NULL). That function
+                // starts its recursion at EVERY role of the database and filters on the user only at the end, so its
+                // cost grows with the whole tree (13 000 tenants / 39 000 roles: ~0.9 M reads, and > 30 s once SQL
+                // Server folded it into this query). Step 1 finds the memberships with the usual user filter and the
+                // membership filter of the context (disabled memberships, trust); step 2 walks down from exactly
+                // those. Same tenants, same access mode (checked against the old function on that database).
+                var tenantUserIds = ctx.Users.Where(UserFilter(userLabels, userAuthenticationType))
+                    .Join(ctx.TenantUsers, UserId, tu => tu.UserId, (u, tu) => tu.TenantUserId)
+                    .ToArray();
+                return ctx.GetEligibleTenants(tenantUserIds)
+                    .Select(d => new ScopeInfo { ScopeDisplayName = d.DisplayName, ScopeName = d.TenantName, AccessMode = d.DirectlyAssigned ? ScopeAccessMode.Direct : ScopeAccessMode.Inherited })
+                    .ToArray();
             }
         }
 

@@ -17,7 +17,7 @@ GO
 CREATE TABLE Tenants (
     TenantId int NOT NULL PRIMARY KEY, TenantName nvarchar(150) NOT NULL,
     DisplayName nvarchar(1024) NULL, TenantPassword nvarchar(125) NULL,
-    TimeZone nvarchar(1024) NULL, TenantTypeId int NULL, TenantDirty bit NULL,
+    TimeZone nvarchar(1024) NULL, Culture nvarchar(20) NULL, TenantTypeId int NULL, TenantDirty bit NULL,
     ParentTenantId int NULL);
 CREATE UNIQUE INDEX IX_UniqueTenant ON Tenants (TenantName);
 CREATE INDEX IX_Tenants_ParentTenantId ON Tenants (ParentTenantId);

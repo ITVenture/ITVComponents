@@ -977,6 +977,27 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.CoreIdenti
                 leafTenantId);
         }
 
+        /// <inheritdoc/>
+        public IReadOnlyList<EligibleTenant> GetEligibleTenants(int[] tenantUserIds)
+        {
+            if (tenantUserIds == null || tenantUserIds.Length == 0)
+            {
+                return Array.Empty<EligibleTenant>();
+            }
+
+            var mth = modelBuilderOptions
+                .GetMethod<Func<DbContext, string, IReadOnlyList<EligibleTenant>>>(
+                    GlobalDbObjectNaming.EligibleTenantsMethod);
+            if (mth == null)
+            {
+                throw new InvalidOperationException(
+                    $"{GlobalDbObjectNaming.EligibleTenantsMethod} was not implemented for this Database-Type");
+            }
+
+            // As JSON for the same reason as the labels above: the format is part of this contract, not of the database.
+            return mth(this, JsonHelper.ToJson(tenantUserIds, SerializationTypingMode.StaticTyping));
+        }
+
         /// <summary>
         /// Der Rollen-Baum nach UNTEN fuer einen Benutzer.
         /// </summary>
