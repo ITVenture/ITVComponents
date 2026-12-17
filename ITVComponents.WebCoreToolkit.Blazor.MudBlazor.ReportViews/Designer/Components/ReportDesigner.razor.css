@@ -264,6 +264,29 @@
     align-items: center;
 }
 
+.itv-rd ::deep .itv-rd-expr-field {
+    margin-bottom: 4px;
+}
+
+.itv-rd ::deep .itv-rd-expr-label {
+    color: var(--mud-palette-text-secondary, #666);
+    display: block;
+    margin-bottom: 2px;
+}
+
+/* Monaco needs the height on its host element; a height on an outer element only lets it collapse */
+.itv-rd ::deep .itv-rd-expr-editor {
+    height: 28px;
+    border: 1px solid var(--mud-palette-lines-inputs, #c4c4c4);
+    border-radius: var(--mud-default-borderradius, 4px);
+    padding: 3px 0 0 0;
+    overflow: hidden;
+}
+
+.itv-rd ::deep .itv-rd-expr-editor.itv-rd-expr-template {
+    height: 72px;
+}
+
 .itv-rd ::deep .itv-rd-field {
     margin-bottom: 6px;
 }

@@ -20,10 +20,13 @@
         var value = p.Property.GetValue(Target);
         switch (p.Editor)
         {
+            case PropertyEditorKind.Text when p.ExpressionKind is { } expressionKind:
+                <ExpressionEditor Label="@p.Name" Value="@((string?)value)" ValueChanged="@(v => SetText(p, v))"
+                                  Kind="expressionKind" Target="Target" Version="Version" />
+                break;
             case PropertyEditorKind.Text:
                 <MudTextField T="string" Label="@p.Name" Value="@((string?)value)" ValueChanged="@(v => SetText(p, v))"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Lines="@(p.Property.Name == "Text" ? 3 : 1)" AutoGrow="@(p.Property.Name == "Text")"
-                              Class="@(p.IsExpression ? "itv-rd-field itv-rd-expr" : "itv-rd-field")" />
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="itv-rd-field" />
                 break;
             case PropertyEditorKind.Number:
                 <MudTextField T="string" Label="@p.Name" Value="@FormatNumber(value)" ValueChanged="@(v => SetNumber(p, v))"

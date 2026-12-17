@@ -129,7 +129,13 @@ namespace ITVComponents.Reporting.Design
         public bool IsNullable { get; }
 
         /// <summary>Gets whether the property holds an expression or a text with placeholders</summary>
-        public bool IsExpression => Property.Name is "Source" or "VisibleWhen" or "When" or "Text" or "AreaName";
+        public bool IsExpression => ExpressionKind != null;
+
+        /// <summary>
+        /// Gets how the text is read when it is an expression or a text with placeholders (<see cref="ReportExpressionAttribute"/>),
+        /// otherwise null
+        /// </summary>
+        public ReportExpressionKind? ExpressionKind => Property.GetCustomAttribute<ReportExpressionAttribute>(true)?.Kind;
     }
 
     /// <summary>

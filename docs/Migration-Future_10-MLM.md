@@ -12341,3 +12341,41 @@ voraus, dass die Layer eingetragen sind.
 ### 163.5 Was zu tun ist
 
 Eigene `ITextMeasurer` auf `MeasureWidth`/`LineHeight` umstellen. Wer `TextPrimitive` selbst zeichnet, nimmt `Lines`.
+
+## 164. Report-Designer: Ausdrücke mit Monaco und Autovervollständigung
+
+Ausdrücke (Bedingungen, Quellen) und Texte mit Platzhaltern werden im Eigenschaftsfeld mit Monaco bearbeitet: Vorschläge
+der an diesem Element sichtbaren Variablen und ihrer Members, Formate nach dem `:` eines Platzhalters, Markierungen für
+Unbekanntes.
+
+### 164.1 Welche Felder
+
+`[ReportExpression]` (Ausdruck) bzw. `[ReportExpression(ReportExpressionKind.Template)]` (Text mit Platzhaltern) an der
+Eigenschaft. Markiert sind `TextElement.Text`, `AreaElement.AreaName` (Template), `ImageElement.Source`,
+`VisibleWhen`, `LoopElement.Source`, `SwitchCase.When`. Elemente von Erweiterungen markieren ihre Eigenschaften
+genauso; die bisherige Erkennung am Namen entfällt.
+
+### 164.2 Was sichtbar ist
+
+`ExpressionScope.At(report, element, parameterTypes)` folgt der Ausführung: Parameter (Typen vom Host über
+`ReportDesigner.ParameterTypes`, sonst aus der Form der Beispieldaten), in einer Schleife `Loop`/`{Item}Loop` überall, das
+Element nur im Rumpf, Datenquellen ab ihrer Stelle; Seitenkopf und -fuss sehen die des Body. Members kommen aus .NET-Typen
+oder aus den Beispieldaten (`DesignType`; Arrays: die Felder aller Einträge). Datenquellen von Erweiterungen melden ihren
+Typ mit `DataSourceElement.GetDesignType()`.
+
+`ExpressionCompletion.Complete`/`Check` sind ohne UI testbar. Unbekannte Namen sind Warnungen (der Host kann Werte
+mitgeben, die der Designer nicht kennt), ein offener oder leerer Platzhalter ist ein Fehler.
+
+### 164.3 Einbindung
+
+Der Host braucht die Skripte von BlazorMonaco: `services.AddReportViews()` oder das WebPart von
+`ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews`. Fehlen sie, bleiben die Felder einfache Textfelder (Warnung
+im Debug-Log). Ein Ausdruck ist einzeilig; übernommen wird beim Verlassen des Feldes (rückgängig machbar).
+
+### 164.4 Tests
+
+`ITVComponents.Reporting.Test`: 63/63 (neu `ExpressionCompletionTest`). Im Browser noch nicht geprüft.
+
+### 164.5 Was zu tun ist
+
+Hosts mit dem Designer: `AddReportViews()` aufrufen oder das WebPart laden; wo bekannt, `ParameterTypes` übergeben.

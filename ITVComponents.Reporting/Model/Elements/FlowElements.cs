@@ -18,6 +18,7 @@ namespace ITVComponents.Reporting.Model.Elements
         public string Name { get; set; }
 
         /// <inheritdoc />
+        [ReportExpression]
         public string VisibleWhen { get; set; }
 
         /// <summary>
@@ -137,6 +138,7 @@ namespace ITVComponents.Reporting.Model.Elements
     public sealed class LoopElement : DocumentElement, IFlowElement
     {
         /// <summary>Gets or sets the expression giving the items</summary>
+        [ReportExpression]
         public string Source { get; set; }
 
         /// <summary>Gets or sets the name of the variable holding the current item</summary>
@@ -254,6 +256,7 @@ namespace ITVComponents.Reporting.Model.Elements
     public sealed class SwitchCase
     {
         /// <summary>Gets or sets the condition</summary>
+        [ReportExpression]
         public string When { get; set; }
 
         /// <summary>Gets or sets the flow of the case</summary>
@@ -330,5 +333,11 @@ namespace ITVComponents.Reporting.Model.Elements
         /// <param name="context">the flow context, with services and plugin factory in its execution context</param>
         /// <returns>the data</returns>
         protected abstract Task<object> LoadAsync(FlowContext context);
+
+        /// <summary>
+        /// Gets the type of the data this source loads, for completion and checks in the designer; null when unknown (then
+        /// the sample data of the same name is used, if there is one)
+        /// </summary>
+        public virtual Type GetDesignType() => null;
     }
 }

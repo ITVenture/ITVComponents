@@ -19,6 +19,9 @@
 
     Host requirement: an interactive render mode (the designer handles pointer and keyboard input).
 
+    Expressions and texts with placeholders are edited with Monaco (completion, markers); the host page needs its scripts
+    (services.AddReportViews() or the WebPart of this module), otherwise they are plain text fields.
+
     Preview: lays the report out with the sample data stored in the report. PreviewContext gives the execution context
     (services, plugin factory, text measurement); DocumentFactory creates the output document for a stream (e.g.
     s => new PdfDocumentGenerator { TargetStream = s }): with it the preview measures texts like the output, and the PDF
@@ -138,6 +141,17 @@
     /// Used to measure the texts of the preview and for the PDF button; null: approximate measurement, no PDF
     /// </summary>
     [Parameter] public Func<Stream, ITVComponents.SimpleReporting.IDocument>? DocumentFactory { get; set; }
+
+    /// <summary>
+    /// The parameters the host passes when it runs the report, with their types: the expression editors complete their
+    /// members and check against them. The sample data of the report adds its own
+    /// </summary>
+    [Parameter] public IReadOnlyDictionary<string, Type>? ParameterTypes { get; set; }
+
+    /// <summary>
+    /// Gets the variables visible at an element of the report (for completion and checks)
+    /// </summary>
+    public IReadOnlyList<ScopeVariable> ScopeOf(object target) => ExpressionScope.At(Model.Report, target, ParameterTypes);
 
     /// <summary>Gets the design model (report, selection, changes)</summary>
     public ReportDesignModel Model => model ??= CreateModel(null);

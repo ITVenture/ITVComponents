@@ -1,0 +1,184 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@*
+    An expression or a text with placeholders, edited with Monaco: completion of the variables visible at the element
+    (ExpressionScope) and their members, formats after the colon of a placeholder, and markers for unknown names.
+    The value is taken when the editor is left. Without Monaco on the page it is a plain text field.
+*@
+
+<div class="itv-rd-field itv-rd-expr-field">
+    <MudText Typo="Typo.caption" Class="itv-rd-expr-label">@Label</MudText>
+    @if (fallback)
+    {
+        <MudTextField T="string" Value="@Value" ValueChanged="@Take" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Lines="@(Kind == ReportExpressionKind.Template ? 3 : 1)" Class="itv-rd-expr" />
+    }
+    else
+    {
+        <div class="@(Kind == ReportExpressionKind.Template ? "itv-rd-expr-editor itv-rd-expr-template" : "itv-rd-expr-editor")" @ref="host"></div>
+    }
+</div>
+
+@code {
+    private ElementReference host;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ExpressionEditor>? selfRef;
+    private bool created;
+    private bool fallback;
+    private string? shownValue;
+
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The label above the editor</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>The text</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Called with the new text when the editor is left</summary>
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    /// <summary>Whether the text is an expression or a text with placeholders</summary>
+    [Parameter] public ReportExpressionKind Kind { get; set; }
+
+    /// <summary>The object the property belongs to: decides which variables are visible</summary>
+    [Parameter] public object Target { get; set; } = default!;
+
+    /// <summary>Changes with every change of the report, so the markers are checked again</summary>
+    [Parameter] public int Version { get; set; }
+
+    private int checkedVersion;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!created || module == null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Value != shownValue)
+            {
+                // changed from outside (undo, another field): show it
+                shownValue = Value;
+                await module.InvokeVoidAsync("setValue", host, Value ?? string.Empty);
+            }
+
+            if (checkedVersion != Version)
+            {
+                // the variables may have changed (sample data, a loop's source, a data source)
+                checkedVersion = Version;
+                await module.InvokeVoidAsync("recheck", host);
+            }
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit ended while updating an expression editor: {ex.Message}", LogSeverity.Report);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            selfRef = DotNetObjectReference.Create(this);
+            module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews/report-expressions.js");
+            shownValue = Value;
+            checkedVersion = Version;
+            created = await module.InvokeAsync<bool>("create", host, selfRef, new
+            {
+                value = Value ?? string.Empty,
+                template = Kind == ReportExpressionKind.Template
+            });
+            if (!created)
+            {
+                LogEnvironment.LogDebugEvent("Report designer: Monaco is not loaded on this page (AddReportViews or the WebPart registers it); expressions are edited as plain text.", LogSeverity.Warning);
+                fallback = true;
+                StateHasChanged();
+            }
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit ended before an expression editor was created: {ex.Message}", LogSeverity.Report);
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: the expression editor could not be created, using a plain text field: {ex.OutlineException()}", LogSeverity.Error);
+            fallback = true;
+            StateHasChanged();
+        }
+    }
+
+    private IReadOnlyList<ScopeVariable> Scope() => Designer.ScopeOf(Target);
+
+    /// <summary>Called by the editor: the suggestions at a position</summary>
+    [JSInvokable]
+    public CompletionResult Complete(string text, int offset)
+    {
+        return ExpressionCompletion.Complete(text, offset, Kind, Scope());
+    }
+
+    /// <summary>Called by the editor: the findings for the markers</summary>
+    [JSInvokable]
+    public IReadOnlyList<ExpressionDiagnostic> Check(string text)
+    {
+        return ExpressionCompletion.Check(text, Kind, Scope());
+    }
+
+    /// <summary>Called by the editor when it is left</summary>
+    [JSInvokable]
+    public Task OnBlur(string text) => Take(text);
+
+    private async Task Take(string? text)
+    {
+        if (Kind == ReportExpressionKind.Expression && text != null)
+        {
+            // an expression is one line (a pasted line break would become part of a name)
+            text = text.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+        }
+
+        if (string.IsNullOrEmpty(text))
+        {
+            text = null;
+        }
+
+        shownValue = text;
+        if (text != Value && ValueChanged.HasDelegate)
+        {
+            await ValueChanged.InvokeAsync(text);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module != null)
+            {
+                if (created)
+                {
+                    await module.InvokeVoidAsync("dispose", host);
+                }
+
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit already ended when disposing an expression editor: {ex.Message}", LogSeverity.Report);
+        }
+
+        selfRef?.Dispose();
+    }
+}

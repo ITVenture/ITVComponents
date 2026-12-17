@@ -49,6 +49,7 @@ namespace ITVComponents.Reporting.Model.Elements
     public sealed class TextElement : PositionedElement
     {
         /// <summary>Gets or sets the text with placeholders</summary>
+        [ReportExpression(ReportExpressionKind.Template)]
         public string Text { get; set; }
 
         /// <summary>Gets or sets the font</summary>
@@ -206,6 +207,7 @@ namespace ITVComponents.Reporting.Model.Elements
         public byte[] Data { get; set; }
 
         /// <summary>Gets or sets an expression giving the image; used when there is no embedded image</summary>
+        [ReportExpression]
         public string Source { get; set; }
 
         /// <inheritdoc />
@@ -243,6 +245,7 @@ namespace ITVComponents.Reporting.Model.Elements
         /// Gets or sets the name of the area, with placeholders (<see cref="TextTemplate"/>, e.g. <c>Signature{item.Index}</c>
         /// in a loop); when empty, the name of the element
         /// </summary>
+        [ReportExpression(ReportExpressionKind.Template)]
         public string AreaName { get; set; }
 
         /// <inheritdoc />
