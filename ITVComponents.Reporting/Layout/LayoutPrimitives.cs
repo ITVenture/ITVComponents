@@ -37,12 +37,20 @@ namespace ITVComponents.Reporting.Layout
     }
 
     /// <summary>
-    /// A text, already wrapped into its box by the measurement. May contain the page marks of <see cref="Execution.TextTemplate"/>
+    /// A text, broken into lines by the layout: every output draws <see cref="Lines"/> as they are, so line breaks are the
+    /// same everywhere. Until the page numbers are filled in, text and lines may contain the page marks of
+    /// <see cref="Execution.TextTemplate"/>
     /// </summary>
     public sealed class TextPrimitive : LayoutPrimitive
     {
-        /// <summary>Gets or sets the text</summary>
+        /// <summary>Gets or sets the whole text (as shown, i.e. cut off where it did not fit); for search and display</summary>
         public string Text { get; set; }
+
+        /// <summary>
+        /// Gets or sets the lines to draw, with their base lines relative to the top of the box. The vertical alignment is
+        /// already applied. A copy of the list is made before it is changed (primitives placed on several pages share it)
+        /// </summary>
+        public List<TextLine> Lines { get; set; } = new();
 
         /// <summary>Gets or sets the font</summary>
         public FontSpec Font { get; set; }
@@ -50,15 +58,19 @@ namespace ITVComponents.Reporting.Layout
         /// <summary>Gets or sets the color, or null for black</summary>
         public Color? Color { get; set; }
 
-        /// <summary>Gets or sets the horizontal alignment</summary>
+        /// <summary>Gets or sets the horizontal alignment of every line within the width of the box</summary>
         public HorizontalTextAlignment HorizontalAlignment { get; set; }
 
-        /// <summary>Gets or sets the vertical alignment</summary>
-        public VerticalTextAlignment VerticalAlignment { get; set; }
-
-        /// <summary>Gets or sets the line height in mm, 0 for the one of the font</summary>
+        /// <summary>Gets or sets the distance of the lines in mm</summary>
         public float LineHeight { get; set; }
     }
+
+    /// <summary>
+    /// A line of a <see cref="TextPrimitive"/>
+    /// </summary>
+    /// <param name="Text">the text of the line</param>
+    /// <param name="Baseline">the base line in mm below the top of the box</param>
+    public sealed record TextLine(string Text, float Baseline);
 
     /// <summary>
     /// An image (png, jpeg), scaled into its box keeping its proportions
@@ -163,8 +175,8 @@ namespace ITVComponents.Reporting.Layout
         /// <summary>Gets or sets the page height</summary>
         public float Height { get; set; }
 
-        /// <summary>Gets what is drawn on the page, in page coordinates</summary>
-        public List<LayoutPrimitive> Primitives { get; } = new();
+        /// <summary>Gets or sets what is drawn on the page, in page coordinates</summary>
+        public List<LayoutPrimitive> Primitives { get; set; } = new();
     }
 
     /// <summary>
@@ -172,20 +184,28 @@ namespace ITVComponents.Reporting.Layout
     /// </summary>
     public sealed class LayoutDocument
     {
-        /// <summary>Gets the pages</summary>
-        public List<LayoutPage> Pages { get; } = new();
+        /// <summary>
+        /// The version of the format this code writes (<see cref="Serialization.LayoutMarkup"/>)
+        /// </summary>
+        public const int CurrentFormatVersion = 1;
 
-        /// <summary>Gets the layers of the report</summary>
-        public List<LayerDefinition> Layers { get; } = new();
+        /// <summary>Gets or sets the version of the format; written with every stored document</summary>
+        public int FormatVersion { get; set; } = CurrentFormatVersion;
 
-        /// <summary>Gets what the layout could not do as designed (e.g. a block taller than a page), for the designer to show</summary>
-        public List<string> Warnings { get; } = new();
+        /// <summary>Gets or sets the pages</summary>
+        public List<LayoutPage> Pages { get; set; } = new();
+
+        /// <summary>Gets or sets the layers of the report</summary>
+        public List<LayerDefinition> Layers { get; set; } = new();
+
+        /// <summary>Gets or sets what the layout could not do as designed (e.g. a block taller than a page), for the designer to show</summary>
+        public List<string> Warnings { get; set; } = new();
 
         /// <summary>
         /// Gets the named areas and where they ended up, in page order. A name appears once per placement: an area in a loop,
         /// a repeated header or the page header/footer appears several times
         /// </summary>
-        public List<LayoutArea> Areas { get; } = new();
+        public List<LayoutArea> Areas { get; set; } = new();
 
         /// <summary>
         /// Gets the placements of the areas with the given name

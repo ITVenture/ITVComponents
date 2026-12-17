@@ -101,62 +101,30 @@ namespace ITVComponents.Reporting.Test
         }
 
         /// <summary>
-        /// Without a measurement of its own, the preview measures approximately and says so; every text gets its lines
+        /// Without a measurement of its own, the preview measures approximately and says so; texts still get their lines
         /// </summary>
         [TestMethod]
         public async Task WithoutMeasurementItMeasuresApproximately()
         {
-            var report = Build.Report(Build.Band(10, Build.Text("one two three four five six seven eight nine ten", 0, 0, 30), Build.Text("b", 40)));
-            var context = new ReportExecutionContext();
+            var report = Build.Report(Build.Band(10, Build.Text("one two three four five six seven eight nine ten", 0, 0, 30)));
 
-            var preview = await ReportPreview.CreateAsync(report, context);
+            var preview = await ReportPreview.CreateAsync(report, new ReportExecutionContext());
 
             Assert.IsTrue(preview.ApproximateMeasurement);
-            Assert.AreEqual(2, preview.Texts.Count);
-            var first = preview.Texts[preview.Layout.Pages.Single().Texts().First(n => n.Text.StartsWith("one"))];
-            Assert.IsTrue(first.Lines.Count > 1, "wrapped at 30 mm");
-            Assert.IsTrue(first.Lines.All(n => ApproximateTextMeasurer.LineWidth(n.Text, new FontSpec { Size = 10 }) <= 30.01F));
+            var text = preview.Layout.Pages.Single().Texts().Single();
+            Assert.IsTrue(text.Lines.Count > 1, "wrapped at 30 mm");
+            Assert.IsTrue(text.Lines.All(n => ApproximateTextMeasurer.LineWidth(n.Text, new FontSpec { Size = 10 }) <= 30.01F));
         }
 
         /// <summary>
-        /// A measurement that cannot tell its line breaks makes the preview guess them
+        /// With the measurement of the host, the preview is not approximate
         /// </summary>
         [TestMethod]
-        public async Task MeasurementWithoutLineBreaksIsApproximate()
+        public async Task WithMeasurementItIsExact()
         {
             var preview = await ReportPreview.CreateAsync(Build.Report(Build.Band(10, Build.Text("x"))), Build.Context());
 
-            Assert.IsTrue(preview.ApproximateMeasurement);
-        }
-
-        /// <summary>
-        /// Lines are placed like SimpleReporting draws them: first base line one font size below the top of the measured
-        /// block, one font size apart; aligned at the right edge
-        /// </summary>
-        [TestMethod]
-        public void TextLinesAreArrangedLikeTheOutput()
-        {
-            var measurer = new ApproximateTextMeasurer();
-            var text = new TextPrimitive
-            {
-                Text = "one\ntwo",
-                X = 10,
-                Y = 20,
-                Width = 40,
-                Height = 30,
-                Font = new FontSpec { Size = 10 },
-                HorizontalAlignment = HorizontalTextAlignment.Right,
-                VerticalAlignment = VerticalTextAlignment.Bottom
-            };
-
-            var arranged = ReportPreview.ArrangeText(text, measurer, measurer);
-
-            float size = 10 * ApproximateTextMeasurer.PointToMm;
-            float top = 50 - 2 * size * 1.15F;
-            CollectionAssert.AreEqual(new[] { "one", "two" }, arranged.Lines.Select(n => n.Text).ToArray());
-            Assert.AreEqual(top + size, arranged.Lines[0].Baseline, 0.001);
-            Assert.AreEqual(top + 2 * size, arranged.Lines[1].Baseline, 0.001);
-            Assert.AreEqual(50, arranged.X, 0.001, "right edge");
+            Assert.IsFalse(preview.ApproximateMeasurement);
         }
     }
 }

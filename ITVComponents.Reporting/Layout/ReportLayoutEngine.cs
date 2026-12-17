@@ -154,6 +154,8 @@ namespace ITVComponents.Reporting.Layout
                     if (TextTemplate.HasPageMarks(text.Text))
                     {
                         text.Text = TextTemplate.FillPageNumbers(text.Text, page.Number, count);
+                        // the list is shared by the copies on other pages: replaced, not changed
+                        text.Lines = text.Lines?.Select(n => n with { Text = TextTemplate.FillPageNumbers(n.Text, page.Number, count) }).ToList();
                     }
                 }
             }

@@ -8,7 +8,7 @@ using ITVComponents.Reporting.Execution;
 using ITVComponents.Reporting.Layout;
 using ITVComponents.Reporting.Model;
 using ITVComponents.SimpleReporting;
-using ITVComponents.SimpleReporting.Helpers;
+using FontStyle = ITVComponents.SimpleReporting.FontStyle;
 using StringAlignment = ITVComponents.SimpleReporting.StringAlignment;
 
 namespace ITVComponents.Reporting.Output
@@ -33,16 +33,7 @@ namespace ITVComponents.Reporting.Output
                 throw new ArgumentNullException(nameof(document));
             }
 
-            foreach (var layer in report.Layers ?? Enumerable.Empty<LayerDefinition>())
-            {
-                document.AddLayer(new Layer(layer.Name)
-                {
-                    Location = layer.InFront ? LayerLocation.Front : LayerLocation.Back,
-                    Show = layer.Show,
-                    Print = layer.Print
-                });
-            }
-
+            AddLayers(document, report.Layers);
             document.InitializeDocument();
             context.TextMeasurer ??= new DocumentTextMeasurer(document);
             var layout = await new ReportLayoutEngine().LayoutAsync(report, context).ConfigureAwait(false);
@@ -51,7 +42,70 @@ namespace ITVComponents.Reporting.Output
         }
 
         /// <summary>
-        /// Draws a laid out document. Its layers must already be added to the document
+        /// Draws a laid out document into a fresh document: adds its layers, initializes the document and draws every page.
+        /// The same layout can be drawn into several documents (e.g. a PDF and a printer) without laying the report out again.
+        /// The document is not flushed: the caller flushes
+        /// </summary>
+        /// <param name="layout">the layout, from <see cref="ReportLayoutEngine"/> or read with <see cref="Serialization.LayoutMarkup"/></param>
+        /// <param name="document">the document to draw into</param>
+        public static void Render(LayoutDocument layout, IDocument document)
+        {
+            if (layout == null)
+            {
+                throw new ArgumentNullException(nameof(layout));
+            }
+
+            if (document == null)
+            {
+                throw new ArgumentNullException(nameof(document));
+            }
+
+            AddLayers(document, layout.Layers);
+            Draw(layout, document);
+        }
+
+        /// <summary>
+        /// Adds the layers of a report to a document, before it is initialized. Layers the document already has are left as
+        /// they are
+        /// </summary>
+        /// <param name="document">the document</param>
+        /// <param name="layers">the layers</param>
+        public static void AddLayers(IDocument document, IEnumerable<LayerDefinition> layers)
+        {
+            if (document == null)
+            {
+                throw new ArgumentNullException(nameof(document));
+            }
+
+            var existing = new HashSet<string>(document is BaseDocumentPrinter printer
+                ? printer.Layers.Select(n => n.LayerName)
+                : Enumerable.Empty<string>(), StringComparer.Ordinal);
+            foreach (var layer in layers ?? Enumerable.Empty<LayerDefinition>())
+            {
+                if (layer == null || string.IsNullOrWhiteSpace(layer.Name))
+                {
+                    LogEnvironment.LogDebugEvent("Report output: a layer without a name is left out.", LogSeverity.Warning);
+                    continue;
+                }
+
+                if (!existing.Add(layer.Name))
+                {
+                    LogEnvironment.LogDebugEvent($"Report output: the document already has the layer '{layer.Name}'; it is kept as it is.", LogSeverity.Report);
+                    continue;
+                }
+
+                document.AddLayer(new Layer(layer.Name)
+                {
+                    Location = layer.InFront ? LayerLocation.Front : LayerLocation.Back,
+                    Show = layer.Show,
+                    Print = layer.Print
+                });
+            }
+        }
+
+        /// <summary>
+        /// Draws a laid out document. Its layers must already be added to the document (<see cref="AddLayers"/>,
+        /// or use <see cref="Render"/>)
         /// </summary>
         /// <param name="layout">the layout</param>
         /// <param name="document">the document to draw into</param>
@@ -116,10 +170,7 @@ namespace ITVComponents.Reporting.Output
             switch (primitive)
             {
                 case TextPrimitive text:
-                    var font = text.Font ?? new FontSpec();
-                    document.WriteText(text.Text, font.Family, font.Size, font.ToFontStyle(), Rect(text),
-                        Horizontal(text.HorizontalAlignment), Vertical(text.VerticalAlignment), ToUnits(text.LineHeight), 0F,
-                        text.Color ?? Color.Black, true, layer);
+                    DrawText(document, text, layer);
                     break;
                 case ImagePrimitive image:
                     document.DrawImage(image.Data, Rect(image), layer);
@@ -136,6 +187,38 @@ namespace ITVComponents.Reporting.Output
             }
         }
 
+        private static void DrawText(IDocument document, TextPrimitive text, string layer)
+        {
+            var font = text.Font ?? new FontSpec();
+            if (text.Lines == null || text.Lines.Count == 0)
+            {
+                if (!string.IsNullOrWhiteSpace(text.Text))
+                {
+                    // a primitive without lines (built by hand): SimpleReporting breaks it itself
+                    document.WriteText(text.Text, font.Family, font.Size, font.ToFontStyle(), Rect(text),
+                        Horizontal(text.HorizontalAlignment), StringAlignment.Near, ToUnits(text.LineHeight), 0F,
+                        text.Color ?? Color.Black, true, layer);
+                }
+
+                return;
+            }
+
+            // line by line, as the layout broke them: SimpleReporting puts the base line one font size below the top of the box
+            float ascent = font.Size * TextMeasurement.PointToMm;
+            float lineHeight = text.LineHeight > 0 ? text.LineHeight : ascent;
+            foreach (var line in text.Lines)
+            {
+                if (string.IsNullOrWhiteSpace(line.Text))
+                {
+                    continue;
+                }
+
+                var box = new RectangleF(ToUnits(text.X), ToUnits(text.Y + line.Baseline - ascent), ToUnits(text.Width), ToUnits(lineHeight));
+                document.WriteText(line.Text, font.Family, font.Size, font.ToFontStyle(), box,
+                    Horizontal(text.HorizontalAlignment), StringAlignment.Near, 0F, 0F, text.Color ?? Color.Black, true, layer);
+            }
+        }
+
         private static StringAlignment Horizontal(HorizontalTextAlignment alignment) => alignment switch
         {
             HorizontalTextAlignment.Center => StringAlignment.Center,
@@ -143,18 +226,12 @@ namespace ITVComponents.Reporting.Output
             _ => StringAlignment.Near
         };
 
-        private static StringAlignment Vertical(VerticalTextAlignment alignment) => alignment switch
-        {
-            VerticalTextAlignment.Middle => StringAlignment.Center,
-            VerticalTextAlignment.Bottom => StringAlignment.Far,
-            _ => StringAlignment.Near
-        };
     }
 
     /// <summary>
     /// Measures text with a SimpleReporting document, the way it draws it
     /// </summary>
-    public sealed class DocumentTextMeasurer : ITextMeasurer, ITextLineBreaker
+    public sealed class DocumentTextMeasurer : ITextMeasurer
     {
         /// <summary>
         /// The part of the box width SimpleReporting does not use for text when it draws (1/100 inch)
@@ -172,22 +249,33 @@ namespace ITVComponents.Reporting.Output
             this.document = document ?? throw new ArgumentNullException(nameof(document));
         }
 
+        private readonly Dictionary<(string Family, float Size, FontStyle Style), float> lineHeights = new();
+
         /// <inheritdoc />
-        public (float Width, float Height) Measure(string text, FontSpec font, float maxWidth, float lineHeight)
+        public float MeasureWidth(string line, FontSpec font)
         {
-            float width = maxWidth > 0 ? Math.Max(SimpleReportingOutput.ToUnits(maxWidth) - TextInset, 1F) : 0F;
-            var size = document.MeasureText(text, font.Family, font.Size, font.ToFontStyle(), new SizeF(width, 0),
-                StringAlignment.Near, StringAlignment.Near, SimpleReportingOutput.ToUnits(lineHeight));
-            return (SimpleReportingOutput.ToMm(size.Width + TextInset), SimpleReportingOutput.ToMm(size.Height));
+            if (string.IsNullOrEmpty(line))
+            {
+                return 0;
+            }
+
+            // SimpleReporting keeps part of the box free when it draws a text: a line fits when it fits with that part
+            var size = document.MeasureText(line, font.Family, font.Size, font.ToFontStyle(), SizeF.Empty, StringAlignment.Near, StringAlignment.Near);
+            return SimpleReportingOutput.ToMm(size.Width + TextInset);
         }
 
         /// <inheritdoc />
-        public IList<string> WrapLines(string text, FontSpec font, float maxWidth)
+        public float LineHeight(FontSpec font)
         {
-            // the same line breaking and width as the measurement above (SimpleReporting breaks with TextLayout as well)
-            double width = maxWidth > 0 ? Math.Max(SimpleReportingOutput.ToUnits(maxWidth) - TextInset, 1F) : 0;
-            return TextLayout.WrapLines(text ?? string.Empty, width,
-                n => document.MeasureText(n, font.Family, font.Size, font.ToFontStyle(), SizeF.Empty, StringAlignment.Near, StringAlignment.Near).Width);
+            var key = (font.Family, font.Size, font.ToFontStyle());
+            if (!lineHeights.TryGetValue(key, out var retVal))
+            {
+                var size = document.MeasureText("Xg", font.Family, font.Size, font.ToFontStyle(), SizeF.Empty, StringAlignment.Near, StringAlignment.Near);
+                retVal = SimpleReportingOutput.ToMm(size.Height);
+                lineHeights[key] = retVal;
+            }
+
+            return retVal;
         }
     }
 }

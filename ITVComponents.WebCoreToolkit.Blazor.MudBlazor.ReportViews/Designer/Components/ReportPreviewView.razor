@@ -104,8 +104,8 @@
                                        width="@ReportDesigner.Num(image.Width)" height="@ReportDesigner.Num(image.Height)"
                                        preserveAspectRatio="xMidYMid meet" />
                                 break;
-                            case TextPrimitive text when result.Texts.TryGetValue(text, out var arranged):
-                                @SvgText(arranged)
+                            case TextPrimitive text:
+                                @SvgText(text)
                                 break;
                         }
                     }
@@ -281,22 +281,30 @@
     }
 
     // Razor reads <text> as its own pseudo tag: SVG texts are built here
-    private static RenderFragment SvgText(PreviewText text) => builder =>
+    private static RenderFragment SvgText(TextPrimitive text) => builder =>
     {
+        // the lines as the layout broke them, the base lines relative to the top of the box
+        var font = text.Font ?? new FontSpec();
+        float x = text.HorizontalAlignment switch
+        {
+            HorizontalTextAlignment.Center => text.X + text.Width / 2,
+            HorizontalTextAlignment.Right => text.X + text.Width,
+            _ => text.X
+        };
         builder.OpenElement(0, "text");
-        builder.AddAttribute(1, "font-family", text.Font.Family);
-        builder.AddAttribute(2, "font-size", ReportDesigner.Num(text.Size));
-        builder.AddAttribute(3, "font-weight", text.Font.Bold ? "bold" : "normal");
-        builder.AddAttribute(4, "font-style", text.Font.Italic ? "italic" : "normal");
-        builder.AddAttribute(5, "text-decoration", Decoration(text.Font));
+        builder.AddAttribute(1, "font-family", font.Family);
+        builder.AddAttribute(2, "font-size", ReportDesigner.Num(font.Size * TextMeasurement.PointToMm));
+        builder.AddAttribute(3, "font-weight", font.Bold ? "bold" : "normal");
+        builder.AddAttribute(4, "font-style", font.Italic ? "italic" : "normal");
+        builder.AddAttribute(5, "text-decoration", Decoration(font));
         builder.AddAttribute(6, "fill", Svg(text.Color, "#000"));
-        builder.AddAttribute(7, "text-anchor", Anchor(text.Alignment));
+        builder.AddAttribute(7, "text-anchor", Anchor(text.HorizontalAlignment));
         builder.AddAttribute(8, "style", "white-space:pre");
-        foreach (var line in text.Lines)
+        foreach (var line in text.Lines ?? new List<TextLine>())
         {
             builder.OpenElement(9, "tspan");
-            builder.AddAttribute(10, "x", ReportDesigner.Num(text.X));
-            builder.AddAttribute(11, "y", ReportDesigner.Num(line.Baseline));
+            builder.AddAttribute(10, "x", ReportDesigner.Num(x));
+            builder.AddAttribute(11, "y", ReportDesigner.Num(text.Y + line.Baseline));
             builder.AddContent(12, line.Text);
             builder.CloseElement();
         }

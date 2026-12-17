@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using ITVComponents.Reporting.Execution;
 using ITVComponents.Reporting.Layout;
 
@@ -89,7 +91,9 @@ namespace ITVComponents.Reporting.Model.Elements
             var font = Font ?? new FontSpec();
             var measurer = context.Execution.TextMeasurer
                            ?? throw new ReportExecutionException("The execution context has no text measurement.");
-            float needed = text.Length == 0 ? 0 : MeasureHeight(measurer, text, font);
+            float step = measurer.LineStep(font, LineHeight);
+            var lines = text.Length == 0 ? new List<string>() : measurer.WrapLines(text, font, Width);
+            float needed = lines.Count * step;
             float height = Height;
             if (CanGrow && needed > height)
             {
@@ -114,7 +118,8 @@ namespace ITVComponents.Reporting.Model.Elements
 
             if (needed > height + 0.01F)
             {
-                text = Truncate(measurer, text, font, height);
+                text = Truncate(measurer, text, font, height, step);
+                lines = text.Length == 0 ? new List<string>() : measurer.WrapLines(text, font, Width);
             }
 
             if (text.Length == 0)
@@ -122,31 +127,34 @@ namespace ITVComponents.Reporting.Model.Elements
                 return new ArrangedElement(height, null);
             }
 
+            // the first base line one font size below the top of the lines (like SimpleReporting draws)
+            float block = lines.Count * step;
+            float top = VerticalAlignment switch
+            {
+                VerticalTextAlignment.Middle => (height - block) / 2,
+                VerticalTextAlignment.Bottom => height - block,
+                _ => 0
+            };
+            float ascent = font.Size * TextMeasurement.PointToMm;
             var primitive = Place(new TextPrimitive
             {
                 Text = text,
+                Lines = lines.Select((line, i) => new TextLine(line, top + ascent + i * step)).ToList(),
                 Font = font.Clone(),
                 Color = ColorText.Parse(Color),
                 HorizontalAlignment = HorizontalAlignment,
-                VerticalAlignment = VerticalAlignment,
-                LineHeight = LineHeight
+                LineHeight = step
             }, height);
             return new ArrangedElement(height, new[] { primitive });
-        }
-
-        private float MeasureHeight(ITextMeasurer measurer, string text, FontSpec font)
-        {
-            // page number and count are only known after the layout: they are measured as three digits
-            return measurer.Measure(TextTemplate.FillPageNumbers(text, 999, 999), font, Width, LineHeight).Height;
         }
 
         /// <summary>
         /// Cuts the text off so that it, followed by the ellipsis, fits into the height; preferably after a whole word
         /// </summary>
-        private string Truncate(ITextMeasurer measurer, string text, FontSpec font, float height)
+        private string Truncate(ITextMeasurer measurer, string text, FontSpec font, float height, float step)
         {
             var ellipsis = Ellipsis ?? string.Empty;
-            bool Fits(int length) => MeasureHeight(measurer, text.Substring(0, length).TrimEnd() + ellipsis, font) <= height + 0.01F;
+            bool Fits(int length) => measurer.WrapLines(text.Substring(0, length).TrimEnd() + ellipsis, font, Width).Count * step <= height + 0.01F;
             if (!Fits(0))
             {
                 return string.Empty;

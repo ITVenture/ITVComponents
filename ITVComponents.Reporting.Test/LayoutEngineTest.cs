@@ -50,6 +50,54 @@ namespace ITVComponents.Reporting.Test
         private const string ThreeLines = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll";
 
         /// <summary>
+        /// The layout breaks texts into lines: each with its base line, one font size below the top of the lines, the vertical
+        /// alignment applied
+        /// </summary>
+        [TestMethod]
+        public async Task TextIsBrokenIntoLines()
+        {
+            var top = Build.Text(ThreeLines, 0, 0, 40);
+            var bottom = Build.Text("one\ntwo", 50, 0, 30, 20);
+            bottom.VerticalAlignment = VerticalTextAlignment.Bottom;
+            bottom.HorizontalAlignment = HorizontalTextAlignment.Right;
+
+            var page = (await Layout(Build.Report(Build.Band(20, top, bottom)))).Pages.Single();
+
+            float ascent = 10 * TextMeasurement.PointToMm;
+            var first = page.Texts().Single(n => n.Text == ThreeLines);
+            CollectionAssert.AreEqual(new[] { "aaaa bbbb cccc dddd", "eeee ffff gggg hhhh", "iiii jjjj kkkk llll" }, first.Lines.Select(n => n.Text).ToArray());
+            AssertBaselines(new[] { ascent, ascent + 4, ascent + 8 }, first);
+            Assert.AreEqual(4, first.LineHeight, 0.001);
+            var second = page.Texts().Single(n => n.Text.StartsWith("one"));
+            // two lines of 4 mm at the bottom of 20 mm
+            AssertBaselines(new[] { 12 + ascent, 16 + ascent }, second);
+            Assert.AreEqual(HorizontalTextAlignment.Right, second.HorizontalAlignment);
+        }
+
+        private static void AssertBaselines(float[] expected, TextPrimitive text)
+        {
+            Assert.AreEqual(expected.Length, text.Lines.Count);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                Assert.AreEqual(expected[i], text.Lines[i].Baseline, 0.001, $"line {i + 1}");
+            }
+        }
+
+        /// <summary>
+        /// A text cut off at its maximum height keeps the lines that fit, the last one ending with the ellipsis
+        /// </summary>
+        [TestMethod]
+        public async Task CutOffTextHasTheLinesThatFit()
+        {
+            var text = Build.Text(ThreeLines, 0, 0, 40);
+            text.MaxHeight = 8;
+
+            var primitive = (await Layout(Build.Report(Build.Band(10, text)))).Pages.Single().Texts().Single();
+
+            CollectionAssert.AreEqual(new[] { "aaaa bbbb cccc dddd", "eeee ffff gggg..." }, primitive.Lines.Select(n => n.Text).ToArray());
+        }
+
+        /// <summary>
         /// A text grows up to its maximum height; what does not fit is cut off after the last whole word, with an ellipsis
         /// </summary>
         [TestMethod]
@@ -180,6 +228,9 @@ namespace ITVComponents.Reporting.Test
             Assert.AreEqual(3, layout.Pages.Count, "70 mm per page for the body: 7 rows");
             var footer = layout.Pages[1].Texts().Single(n => n.Text.StartsWith("Page"));
             Assert.AreEqual("Page 2 of 3", footer.Text);
+            Assert.AreEqual("Page 2 of 3", footer.Lines.Single().Text, "the lines get the page numbers as well");
+            Assert.AreEqual("Page 3 of 3", layout.Pages[2].Texts().Single(n => n.Text.StartsWith("Page")).Lines.Single().Text,
+                "every page its own: the copies do not share the filled lines");
             Assert.AreEqual(80, footer.Y, 0.001, "at the bottom, above the margin");
             Assert.AreEqual("Row 15", layout.Pages[2].Texts().OrderBy(n => n.Y).First().Text);
         }

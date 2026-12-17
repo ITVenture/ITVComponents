@@ -10,8 +10,7 @@ using ITVComponents.Reporting.Model.Elements;
 namespace ITVComponents.Reporting.Test
 {
     /// <summary>
-    /// Measures deterministically: every character is 0.2 mm per point wide, a line is 0.4 mm per point high,
-    /// words wrap at the given width
+    /// Measures deterministically: every character is 0.2 mm per point wide, a line is 0.4 mm per point high
     /// </summary>
     internal sealed class FakeTextMeasurer : ITextMeasurer
     {
@@ -19,33 +18,9 @@ namespace ITVComponents.Reporting.Test
 
         public static float LineHeight(FontSpec font) => font.Size * 0.4F;
 
-        public (float Width, float Height) Measure(string text, FontSpec font, float maxWidth, float lineHeight)
-        {
-            float charWidth = CharWidth(font);
-            float line = lineHeight > 0 ? lineHeight : LineHeight(font);
-            var lines = new List<int>();
-            foreach (var paragraph in text.Split('\n'))
-            {
-                int current = 0;
-                foreach (var word in paragraph.Split(' '))
-                {
-                    int length = current == 0 ? word.Length : current + 1 + word.Length;
-                    if (maxWidth > 0 && current != 0 && length * charWidth > maxWidth)
-                    {
-                        lines.Add(current);
-                        current = word.Length;
-                    }
-                    else
-                    {
-                        current = length;
-                    }
-                }
+        public float MeasureWidth(string line, FontSpec font) => (line ?? string.Empty).Length * CharWidth(font);
 
-                lines.Add(current);
-            }
-
-            return (lines.Max() * charWidth, lines.Count * line);
-        }
+        float ITextMeasurer.LineHeight(FontSpec font) => LineHeight(font);
     }
 
     /// <summary>

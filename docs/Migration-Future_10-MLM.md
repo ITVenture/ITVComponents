@@ -12300,3 +12300,43 @@ Razor-Pseudotag - SVG-Texte entstehen deshalb im RenderFragment-Builder.
 ### 162.5 Was zu tun ist
 
 Nichts.
+
+## 163. Reporting: Zeilenumbruch in der Engine, speicherbares Zwischenformat, Layer beim Zeichnen — **Verhaltensänderung: Zeilenabstand im PDF**
+
+Das `LayoutDocument` ist jetzt die vollständige Beschreibung des fertigen Dokuments: einmal gegen die Daten ausgelegt,
+lässt es sich speichern und ohne den Bericht in beliebig viele Ausgaben zeichnen (z.B. PDF und Drucker).
+
+### 163.1 Zeilen
+
+- `ITextMeasurer` misst nur noch eine Zeile (`MeasureWidth`) und den Zeilenabstand einer Schrift (`LineHeight`); der
+  Umbruch gehört der Engine (`TextMeasurement.WrapLines`, dieselbe Funktion `TextLayout.WrapLines` wie SimpleReporting).
+  `ITextLineBreaker` (§162) entfällt.
+- `TextPrimitive.Lines`: die Zeilen mit ihrer Grundlinie relativ zum Kasten, vertikale Ausrichtung angewendet.
+  `TextPrimitive.VerticalAlignment` entfällt; `LineHeight` ist der Abstand der Zeilen. Seitenzahlen werden auch in den
+  Zeilen eingesetzt (je Seite eine eigene Liste).
+- `SimpleReportingOutput` zeichnet Zeile für Zeile, SimpleReporting bricht nicht mehr selbst um. Die Vorschau zeichnet
+  dieselben Zeilen.
+
+**Verhaltensänderung:** Bisher zeichnete SimpleReporting die Zeilen im Abstand der Schriftgrösse, gemessen wurde aber mit
+dem Zeilenabstand der Schrift. Jetzt gilt beides der Zeilenabstand der Schrift: mehrzeilige Texte stehen etwas weiter
+auseinander und füllen ihren Kasten genau. Engere Zeilen: `LineHeight` (mm) am Text-Element setzen.
+
+### 163.2 Speicherbares Format
+
+`LayoutMarkup.Write`/`Read`: JSON mit `formatVersion` (neuere werden abgewiesen), Grundformen mit `kind` (`text`, `image`,
+`line`, `frame`), Farben als `#RRGGBB`/`#AARRGGBB`. Erweiterungen melden eigene Grundformen mit
+`Register<T>("kind")` an; gelesen werden nur angemeldete. Fehler als `ReportMarkupException`.
+
+### 163.3 Layer
+
+`SimpleReportingOutput.Render(layout, document)`: trägt die Layer des Layouts ein, initialisiert und zeichnet.
+`AddLayers(document, layers)` einzeln; Layer, die das Dokument schon hat, bleiben unverändert. `Draw` setzt weiterhin
+voraus, dass die Layer eingetragen sind.
+
+### 163.4 Tests
+
+`ITVComponents.Reporting.Test`: 55/55 (neu `LayoutMarkupTest`, Zeilen im Layout, ein Layout in zwei PDFs).
+
+### 163.5 Was zu tun ist
+
+Eigene `ITextMeasurer` auf `MeasureWidth`/`LineHeight` umstellen. Wer `TextPrimitive` selbst zeichnet, nimmt `Lines`.

@@ -110,18 +110,24 @@ namespace ITVComponents.Reporting.Layout
     }
 
     /// <summary>
-    /// Measures text the way the output draws it
+    /// Measures text the way the output draws it. The layout breaks texts into lines itself (with
+    /// <see cref="TextMeasurement.WrapLines"/>), so every output draws the same lines
     /// </summary>
     public interface ITextMeasurer
     {
         /// <summary>
-        /// Measures a text wrapped at the given width
+        /// Measures the width a single line of text takes in its box, including what the output keeps free beside it
         /// </summary>
-        /// <param name="text">the text</param>
+        /// <param name="line">the line (no line breaks)</param>
         /// <param name="font">the font</param>
-        /// <param name="maxWidth">the width to wrap at in mm, 0 for no wrapping</param>
-        /// <param name="lineHeight">the line height in mm, 0 for the one of the font</param>
-        /// <returns>width and height in mm</returns>
-        (float Width, float Height) Measure(string text, FontSpec font, float maxWidth, float lineHeight);
+        /// <returns>the width in mm</returns>
+        float MeasureWidth(string line, FontSpec font);
+
+        /// <summary>
+        /// Gets the distance of two lines of a font
+        /// </summary>
+        /// <param name="font">the font</param>
+        /// <returns>the line height in mm</returns>
+        float LineHeight(FontSpec font);
     }
 }

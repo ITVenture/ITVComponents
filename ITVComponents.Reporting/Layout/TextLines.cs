@@ -1,59 +1,59 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
+using ITVComponents.Reporting.Execution;
 using ITVComponents.Reporting.Model;
 using ITVComponents.SimpleReporting.Helpers;
 
 namespace ITVComponents.Reporting.Layout
 {
     /// <summary>
-    /// A text measurement that can also tell where it breaks the lines (for outputs that draw line by line, e.g. the preview)
+    /// Line breaking of the layout, on top of a <see cref="ITextMeasurer"/>
     /// </summary>
-    public interface ITextLineBreaker
-    {
-        /// <summary>
-        /// Breaks a text into the lines it is drawn in
-        /// </summary>
-        /// <param name="text">the text</param>
-        /// <param name="font">the font</param>
-        /// <param name="maxWidth">the width of the box in mm, 0 for no wrapping (explicit line breaks only)</param>
-        /// <returns>the lines</returns>
-        IList<string> WrapLines(string text, FontSpec font, float maxWidth);
-    }
-
-    /// <summary>
-    /// Measures text without a font engine, from average character widths of a sans-serif font. For a preview where the
-    /// output is not at hand: line breaks may differ slightly from the printed output
-    /// </summary>
-    public sealed class ApproximateTextMeasurer : ITextMeasurer, ITextLineBreaker
+    public static class TextMeasurement
     {
         /// <summary>One typographic point in mm</summary>
         public const float PointToMm = 25.4F / 72F;
 
+        /// <summary>
+        /// Breaks a text into the lines that fit into a width: explicit line breaks are kept, lines break between words, a word
+        /// wider than a line between its characters. The same breaking as SimpleReporting (<see cref="TextLayout"/>)
+        /// </summary>
+        /// <param name="measurer">the measurement</param>
+        /// <param name="text">the text; page marks are measured as three digits</param>
+        /// <param name="font">the font</param>
+        /// <param name="maxWidth">the width in mm, 0 for no wrapping</param>
+        /// <returns>the lines</returns>
+        public static IList<string> WrapLines(this ITextMeasurer measurer, string text, FontSpec font, float maxWidth)
+        {
+            // page number and count are only known after the layout: they are measured as three digits
+            return TextLayout.WrapLines(text ?? string.Empty, maxWidth > 0 ? maxWidth : 0,
+                n => measurer.MeasureWidth(TextTemplate.FillPageNumbers(n, 999, 999), font));
+        }
+
+        /// <summary>
+        /// Gets the distance of the lines: the given line height, or the one of the font
+        /// </summary>
+        public static float LineStep(this ITextMeasurer measurer, FontSpec font, float lineHeight)
+        {
+            return lineHeight > 0 ? lineHeight : measurer.LineHeight(font);
+        }
+    }
+
+    /// <summary>
+    /// Measures text without a font engine, from average character widths of a sans-serif font. For a preview where the
+    /// output is not at hand: line breaks may differ slightly from those with the measurement of the output
+    /// </summary>
+    public sealed class ApproximateTextMeasurer : ITextMeasurer
+    {
         /// <summary>
         /// Gets or sets the line height as a multiple of the font size
         /// </summary>
         public float LineSpacing { get; set; } = 1.15F;
 
         /// <inheritdoc />
-        public (float Width, float Height) Measure(string text, FontSpec font, float maxWidth, float lineHeight)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return (0, 0);
-            }
-
-            var lines = WrapLines(text, font, maxWidth);
-            float width = lines.Count == 0 ? 0 : lines.Max(n => LineWidth(n, font));
-            float line = lineHeight > 0 ? lineHeight : font.Size * PointToMm * LineSpacing;
-            return (width, lines.Count * line);
-        }
+        public float MeasureWidth(string line, FontSpec font) => LineWidth(line, font);
 
         /// <inheritdoc />
-        public IList<string> WrapLines(string text, FontSpec font, float maxWidth)
-        {
-            return TextLayout.WrapLines(text ?? string.Empty, maxWidth > 0 ? maxWidth : 0, n => LineWidth(n, font));
-        }
+        public float LineHeight(FontSpec font) => font.Size * TextMeasurement.PointToMm * LineSpacing;
 
         /// <summary>
         /// Gets the width of a single line in mm
@@ -66,7 +66,7 @@ namespace ITVComponents.Reporting.Layout
                 em += CharWidth(c);
             }
 
-            return em * font.Size * PointToMm * (font.Bold ? 1.05F : 1F);
+            return em * font.Size * TextMeasurement.PointToMm * (font.Bold ? 1.05F : 1F);
         }
 
         private static float CharWidth(char c)

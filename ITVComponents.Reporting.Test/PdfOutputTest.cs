@@ -85,6 +85,36 @@ namespace ITVComponents.Reporting.Test
         }
 
         /// <summary>
+        /// Laid out once, stored, read again and drawn into two documents: both get the same pages, with the layers of the report
+        /// </summary>
+        [TestMethod]
+        public async Task OneLayoutTwoDocuments()
+        {
+            var measuring = new PdfDocumentGenerator { LicenseKey = licenseKey, TargetStream = new MemoryStream() };
+            measuring.InitializeDocument();
+            var context = new Execution.ReportExecutionContext { TextMeasurer = new DocumentTextMeasurer(measuring) };
+            context.Parameters["Lines"] = Build.Lines(12).ToList();
+            var layout = await new Layout.ReportLayoutEngine().LayoutAsync(Report(PageMode.Paged), context);
+            var markup = new Serialization.LayoutMarkup();
+            var stored = markup.Read(markup.Write(layout));
+
+            foreach (var source in new[] { layout, stored })
+            {
+                var target = new MemoryStream();
+                using (var generator = new PdfDocumentGenerator { LicenseKey = licenseKey, TargetStream = target })
+                {
+                    SimpleReportingOutput.Render(source, generator);
+                    Assert.AreEqual("Back", generator.Layers.Single().LayerName, "the layers come with the layout");
+                    generator.Flush();
+                }
+
+                target.Position = 0;
+                using var pdf = SharpReader.Open(target, SharpOpenMode.Import);
+                Assert.AreEqual(layout.Pages.Count, pdf.PageCount);
+            }
+        }
+
+        /// <summary>
         /// Continuous: one PDF page as long as the content
         /// </summary>
         [TestMethod]
