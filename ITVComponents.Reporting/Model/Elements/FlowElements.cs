@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using ITVComponents.Logging;
 using ITVComponents.Reporting.Execution;
 using ITVComponents.Reporting.Layout;
 
@@ -93,6 +94,7 @@ namespace ITVComponents.Reporting.Model.Elements
                 if (MaxHeight.HasValue && top + result.Height > MaxHeight.Value + 0.01F)
                 {
                     // pushed out of the band by the growth above it: left out (a growing text cuts itself off instead)
+                    LogEnvironment.LogDebugEvent($"Report layout: {element.GetType().Name} '{element.Name}' is pushed out of {Describe()} by the growth above it and left out.", LogSeverity.Warning);
                     continue;
                 }
 

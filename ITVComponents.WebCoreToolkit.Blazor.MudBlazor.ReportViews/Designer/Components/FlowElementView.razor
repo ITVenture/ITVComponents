@@ -1,0 +1,128 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+
+@*
+    One flow element (or a group such as the case of a switch) in the outline: a title row to select it, and its
+    contents - the canvas of a band, the lists of a loop, the cases of a switch. What it contains is found by type, so
+    elements of extensions are shown the same way.
+*@
+
+<div class="@CssClass">
+    <div class="itv-rd-el-head" @onclick="Select">
+        <MudIcon Icon="@Icon" Size="Size.Small" Class="mr-1" />
+        <span class="itv-rd-el-kind">@Designer.KindName(Item)</span>
+        @if (!string.IsNullOrWhiteSpace(Title))
+        {
+            <span class="itv-rd-el-name">@Title</span>
+        }
+        @if (Item is IDocumentElement { VisibleWhen: { Length: > 0 } condition })
+        {
+            <span class="itv-rd-el-cond" title="Visible when">if @condition</span>
+        }
+        <span class="itv-rd-spacer"></span>
+        @* the buttons act on the element without selecting it again (a deleted one would stay selected) *@
+        <span class="itv-rd-el-actions" @onclick:stopPropagation="true">
+        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" title="Move up"
+                       OnClick="@(() => Designer.Change(() => Designer.Model.Move(Item, -1), "Moving"))" />
+        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" title="Move down"
+                       OnClick="@(() => Designer.Change(() => Designer.Model.Move(Item, 1), "Moving"))" />
+        @if (Item is IDocumentElement element)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" title="Duplicate"
+                           OnClick="@(() => Designer.Change(() => Designer.Model.Duplicate(element), "Duplicating"))" />
+        }
+        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" title="Delete"
+                       OnClick="@(() => Designer.Change(() => Designer.Model.Remove(Item), "Deleting"))" />
+        </span>
+    </div>
+    @if (slots.Count != 0)
+    {
+        <div class="itv-rd-el-body">
+            @foreach (var slot in slots)
+            {
+                switch (slot.Kind)
+                {
+                    case SlotKind.Positioned:
+                        <BandCanvas Owner="Item" Slot="slot" Version="Version" />
+                        break;
+                    case SlotKind.Flow:
+                        <FlowSlotView Slot="slot" Version="Version" />
+                        break;
+                    case SlotKind.Groups:
+                        <div class="itv-rd-slot">
+                            <div class="itv-rd-slot-head">
+                                <span class="itv-rd-slot-name">@slot.Name</span>
+                                <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" title="@($"Add to {slot.Name}")"
+                                               OnClick="@(() => Designer.Change(() => Designer.Model.AddItem(slot), "Adding"))" />
+                            </div>
+                            @foreach (var group in slot.Items.Cast<object>().ToList())
+                            {
+                                <FlowElementView Item="group" Slot="slot" Version="Version" @key="group" />
+                            }
+                        </div>
+                        break;
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<DesignSlot> slots = new();
+
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The element or group</summary>
+    [Parameter, EditorRequired] public object Item { get; set; } = default!;
+
+    /// <summary>The list holding it</summary>
+    [Parameter, EditorRequired] public DesignSlot Slot { get; set; } = default!;
+
+    /// <summary>Changes with every change of the report, so the view renders again</summary>
+    [Parameter] public int Version { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        slots = DesignReflection.SlotsOf(Item).Where(n => n.Kind != SlotKind.Items).ToList();
+    }
+
+    private bool IsSelected => ReferenceEquals(Designer.Model.Selected, Item);
+
+    private string CssClass => "itv-rd-el"
+                               + (IsSelected ? " itv-rd-selected" : "")
+                               + (Item is PageBreakElement ? " itv-rd-pagebreak" : "")
+                               + (Item is BandElement ? " itv-rd-band" : "");
+
+    private string? Title => Item switch
+    {
+        IDocumentElement { Name: { Length: > 0 } name } => name,
+        LoopElement loop => $"{loop.ItemName} in {loop.Source}",
+        SwitchCase switchCase => string.IsNullOrWhiteSpace(switchCase.When) ? "(no condition)" : $"when {switchCase.When}",
+        BandElement band => $"{BandSize(band)}",
+        _ => null
+    };
+
+    private static string BandSize(BandElement band)
+    {
+        var retVal = $"{ReportDesigner.Num(band.Height)} mm";
+        if (band.MaxHeight.HasValue)
+        {
+            retVal += $", max {ReportDesigner.Num(band.MaxHeight.Value)}";
+        }
+
+        return band.PageBreakBefore ? retVal + ", new page" : retVal;
+    }
+
+    private string Icon => Item switch
+    {
+        BandElement => Icons.Material.Filled.ViewStream,
+        LoopElement => Icons.Material.Filled.Loop,
+        SwitchElement => Icons.Material.Filled.AltRoute,
+        SwitchCase => Icons.Material.Filled.SubdirectoryArrowRight,
+        SectionElement => Icons.Material.Filled.FolderOpen,
+        PageBreakElement => Icons.Material.Filled.HorizontalRule,
+        DataSourceElement => Icons.Material.Filled.Storage,
+        _ => Icons.Material.Filled.Extension
+    };
+
+    private void Select() => Designer.Model.Select(Item);
+}

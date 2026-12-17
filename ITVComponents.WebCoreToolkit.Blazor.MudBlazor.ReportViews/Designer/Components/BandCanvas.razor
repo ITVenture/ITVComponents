@@ -1,0 +1,209 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+
+@*
+    The canvas of a band: its elements at their positions, in mm (the viewBox), scaled by the zoom. Moving and resizing
+    runs in report-designer.js; it reports the result, the model changes and this view renders again.
+    The preview is a sketch: texts show their template on one line, images their embedded picture. Elements of
+    extensions are shown as a box with their kind.
+*@
+
+<div class="itv-rd-band-tools">
+    <MudMenu Label="Add element" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Text" Dense="true">
+        @foreach (var kind in Designer.Model.PositionedKinds.Where(n => Slot.ItemType.IsAssignableFrom(n.Value)))
+        {
+            var name = kind.Key;
+            <MudMenuItem OnClick="@(() => Designer.Change(() => Designer.Model.AddPositioned(Slot, name, 0, 0), $"Adding a {name}"))">@name</MudMenuItem>
+        }
+    </MudMenu>
+    @if (contentBottom > designed + 0.01F && Owner is BandElement)
+    {
+        <span class="itv-rd-hint">elements reach below the band (@ReportDesigner.Num(contentBottom) mm)</span>
+    }
+</div>
+<div class="itv-rd-canvas-host">
+    <svg data-rd-band="@bandId" data-rd-height="@ReportDesigner.Num(designed)" data-rd-minheight="@ReportDesigner.Num(contentBottom)"
+         data-rd-scale="@ReportDesigner.Num(Designer.Zoom)" class="itv-rd-canvas"
+         width="@ReportDesigner.Num(width * Designer.Zoom)" height="@ReportDesigner.Num(shown * Designer.Zoom)"
+         viewBox="0 0 @ReportDesigner.Num(width) @ReportDesigner.Num(shown)">
+        <defs>
+            <pattern id="@($"itv-rd-grid-{bandId}")" width="5" height="5" patternUnits="userSpaceOnUse">
+                <path d="M 5 0 L 0 0 0 5" fill="none" stroke="#d8d8d8" stroke-width="0.1" />
+            </pattern>
+        </defs>
+        <rect width="@ReportDesigner.Num(width)" height="@ReportDesigner.Num(shown)" fill="@($"url(#itv-rd-grid-{bandId})")" />
+        @if (shown > designed)
+        {
+            <rect y="@ReportDesigner.Num(designed)" width="@ReportDesigner.Num(width)" height="@ReportDesigner.Num(shown - designed)" class="itv-rd-overflow" />
+        }
+        @foreach (var element in Slot.Items.OfType<IPositionedElement>().ToList())
+        {
+            var id = Designer.Model.IdOf(element);
+            var selected = ReferenceEquals(Designer.Model.Selected, element);
+            var h = Math.Max(element.Height, 0.5F);
+            <g data-rd-el="@id" data-x="@ReportDesigner.Num(element.X)" data-y="@ReportDesigner.Num(element.Y)"
+               data-w="@ReportDesigner.Num(element.Width)" data-h="@ReportDesigner.Num(element.Height)"
+               transform="@($"translate({ReportDesigner.Num(element.X)},{ReportDesigner.Num(element.Y)})")"
+               class="@(selected ? "itv-rd-pel itv-rd-pel-selected" : "itv-rd-pel")" @key="element">
+                <clipPath id="@($"itv-rd-clip-{id}")">
+                    <rect width="@ReportDesigner.Num(element.Width)" height="@ReportDesigner.Num(h)" />
+                </clipPath>
+                <g clip-path="@($"url(#itv-rd-clip-{id})")">
+                    @Preview(element)
+                </g>
+                <rect data-rd-outline width="@ReportDesigner.Num(element.Width)" height="@ReportDesigner.Num(h)" class="itv-rd-outline-rect" />
+                @if (selected)
+                {
+                    <rect data-rd-handle x="@ReportDesigner.Num(element.Width - 1)" y="@ReportDesigner.Num(h - 1)" width="2" height="2" class="itv-rd-handle" />
+                }
+            </g>
+        }
+        @if (Owner is BandElement)
+        {
+            <rect data-rd-bandhandle x="0" y="@ReportDesigner.Num(designed - 1)" width="@ReportDesigner.Num(width)" height="2" class="itv-rd-bandhandle" />
+        }
+    </svg>
+</div>
+
+@code {
+    private int bandId;
+    private float width;
+    private float designed;
+    private float contentBottom;
+    private float shown;
+
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The object owning the elements (a band)</summary>
+    [Parameter, EditorRequired] public object Owner { get; set; } = default!;
+
+    /// <summary>The list of the elements</summary>
+    [Parameter, EditorRequired] public DesignSlot Slot { get; set; } = default!;
+
+    /// <summary>Changes with every change of the report, so the view renders again</summary>
+    [Parameter] public int Version { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        bandId = Designer.Model.IdOf(Owner);
+        width = Designer.ContentWidth;
+        var elements = Slot.Items.OfType<IPositionedElement>().ToList();
+        contentBottom = elements.Count == 0 ? 0 : elements.Max(n => n.Y + n.Height);
+        designed = Owner is BandElement band ? band.Height : contentBottom;
+        shown = Math.Max(Math.Max(designed, contentBottom), 3F);
+    }
+
+    private const float PointToMm = 25.4F / 72F;
+
+    private static string SvgColor(string? text, string fallback)
+    {
+        if (!ColorText.TryParse(text, out var color))
+        {
+            return fallback;
+        }
+
+        return color.A == 255
+            ? $"#{color.R:X2}{color.G:X2}{color.B:X2}"
+            : $"rgba({color.R},{color.G},{color.B},{(color.A / 255F).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)})";
+    }
+
+    private RenderFragment Preview(IPositionedElement element) => builder =>
+    {
+        switch (element)
+        {
+            case TextElement text:
+            {
+                var font = text.Font ?? new FontSpec();
+                float size = font.Size * PointToMm;
+                float x = text.HorizontalAlignment switch
+                {
+                    HorizontalTextAlignment.Center => text.Width / 2,
+                    HorizontalTextAlignment.Right => text.Width,
+                    _ => 0
+                };
+                builder.OpenElement(0, "text");
+                builder.AddAttribute(1, "x", ReportDesigner.Num(x));
+                builder.AddAttribute(2, "y", ReportDesigner.Num(size));
+                builder.AddAttribute(3, "font-size", ReportDesigner.Num(size));
+                builder.AddAttribute(4, "font-family", font.Family);
+                builder.AddAttribute(5, "font-weight", font.Bold ? "bold" : "normal");
+                builder.AddAttribute(6, "font-style", font.Italic ? "italic" : "normal");
+                builder.AddAttribute(7, "fill", SvgColor(text.Color, "#000"));
+                builder.AddAttribute(8, "text-anchor", text.HorizontalAlignment switch
+                {
+                    HorizontalTextAlignment.Center => "middle",
+                    HorizontalTextAlignment.Right => "end",
+                    _ => "start"
+                });
+                builder.AddContent(9, string.IsNullOrEmpty(text.Text) ? "(text)" : text.Text);
+                builder.CloseElement();
+                break;
+            }
+            case LineElement line:
+                builder.OpenElement(10, "line");
+                builder.AddAttribute(11, "x1", "0");
+                builder.AddAttribute(12, "y1", ReportDesigner.Num(line.Rising ? line.Height : 0));
+                builder.AddAttribute(13, "x2", ReportDesigner.Num(line.Width));
+                builder.AddAttribute(14, "y2", ReportDesigner.Num(line.Rising ? 0 : line.Height));
+                builder.AddAttribute(15, "stroke", SvgColor(line.Color, "#000"));
+                builder.AddAttribute(16, "stroke-width", "0.3");
+                builder.CloseElement();
+                break;
+            case FrameElement frame:
+                builder.OpenElement(20, "rect");
+                builder.AddAttribute(21, "width", ReportDesigner.Num(frame.Width));
+                builder.AddAttribute(22, "height", ReportDesigner.Num(frame.Height));
+                builder.AddAttribute(23, "fill", SvgColor(frame.FillColor, "none"));
+                builder.AddAttribute(24, "stroke", SvgColor(frame.LineColor, "none"));
+                builder.AddAttribute(25, "stroke-width", "0.3");
+                builder.CloseElement();
+                break;
+            case ImageElement { Data.Length: > 0 } image:
+                builder.OpenElement(30, "image");
+                builder.AddAttribute(31, "href", $"data:{ImageMime(image.Data)};base64,{Convert.ToBase64String(image.Data)}");
+                builder.AddAttribute(32, "width", ReportDesigner.Num(image.Width));
+                builder.AddAttribute(33, "height", ReportDesigner.Num(image.Height));
+                builder.AddAttribute(34, "preserveAspectRatio", "xMidYMid meet");
+                builder.CloseElement();
+                break;
+            case AreaElement area:
+                // draws nothing: shown as a marked area with its name
+                builder.OpenElement(50, "rect");
+                builder.AddAttribute(51, "width", ReportDesigner.Num(area.Width));
+                builder.AddAttribute(52, "height", ReportDesigner.Num(area.Height));
+                builder.AddAttribute(53, "class", "itv-rd-area");
+                builder.CloseElement();
+                builder.OpenElement(54, "text");
+                builder.AddAttribute(55, "x", "1");
+                builder.AddAttribute(56, "y", "3");
+                builder.AddAttribute(57, "font-size", "2.5");
+                builder.AddAttribute(58, "class", "itv-rd-area-text");
+                builder.AddContent(59, $"area: {(string.IsNullOrWhiteSpace(area.AreaName) ? area.Name ?? "(no name)" : area.AreaName)}");
+                builder.CloseElement();
+                break;
+            default:
+                // images from an expression and elements of extensions: a labelled placeholder
+                builder.OpenElement(40, "rect");
+                builder.AddAttribute(41, "width", ReportDesigner.Num(element.Width));
+                builder.AddAttribute(42, "height", ReportDesigner.Num(element.Height));
+                builder.AddAttribute(43, "class", "itv-rd-placeholder");
+                builder.CloseElement();
+                builder.OpenElement(44, "text");
+                builder.AddAttribute(45, "x", "1");
+                builder.AddAttribute(46, "y", "3");
+                builder.AddAttribute(47, "font-size", "2.5");
+                builder.AddAttribute(48, "class", "itv-rd-placeholder-text");
+                builder.AddContent(49, element is ImageElement img && !string.IsNullOrWhiteSpace(img.Source)
+                    ? $"image: {img.Source}"
+                    : Designer.KindName(element));
+                builder.CloseElement();
+                break;
+        }
+    };
+
+    private static string ImageMime(byte[] data)
+    {
+        return data.Length > 3 && data[0] == 0xFF && data[1] == 0xD8 ? "image/jpeg"
+            : data.Length > 3 && data[0] == 0x47 && data[1] == 0x49 ? "image/gif"
+            : "image/png";
+    }
+}

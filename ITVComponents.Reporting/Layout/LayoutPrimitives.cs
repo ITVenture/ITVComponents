@@ -91,6 +91,42 @@ namespace ITVComponents.Reporting.Layout
     }
 
     /// <summary>
+    /// A named area that is not drawn: its place on the page is reported in <see cref="LayoutDocument.Areas"/>
+    /// </summary>
+    public sealed class AreaPrimitive : LayoutPrimitive
+    {
+        /// <summary>Gets or sets the name of the area</summary>
+        public string Name { get; set; }
+    }
+
+    /// <summary>
+    /// Where a named area ended up after the layout, e.g. the field for a signature that is added later
+    /// </summary>
+    public sealed class LayoutArea
+    {
+        /// <summary>Gets or sets the name of the area</summary>
+        public string Name { get; set; }
+
+        /// <summary>Gets or sets the 1-based number of the page</summary>
+        public int Page { get; set; }
+
+        /// <summary>Gets or sets the left edge in mm from the left edge of the page</summary>
+        public float X { get; set; }
+
+        /// <summary>Gets or sets the top edge in mm from the top edge of the page</summary>
+        public float Y { get; set; }
+
+        /// <summary>Gets or sets the width in mm</summary>
+        public float Width { get; set; }
+
+        /// <summary>Gets or sets the height in mm</summary>
+        public float Height { get; set; }
+
+        /// <summary>Gets or sets the layer of the area, or null for the page itself</summary>
+        public string Layer { get; set; }
+    }
+
+    /// <summary>
     /// A positioned element after evaluation and measurement
     /// </summary>
     public sealed class ArrangedElement
@@ -144,5 +180,25 @@ namespace ITVComponents.Reporting.Layout
 
         /// <summary>Gets what the layout could not do as designed (e.g. a block taller than a page), for the designer to show</summary>
         public List<string> Warnings { get; } = new();
+
+        /// <summary>
+        /// Gets the named areas and where they ended up, in page order. A name appears once per placement: an area in a loop,
+        /// a repeated header or the page header/footer appears several times
+        /// </summary>
+        public List<LayoutArea> Areas { get; } = new();
+
+        /// <summary>
+        /// Gets the placements of the areas with the given name
+        /// </summary>
+        public IEnumerable<LayoutArea> AreasNamed(string name)
+        {
+            foreach (var area in Areas)
+            {
+                if (string.Equals(area.Name, name, System.StringComparison.Ordinal))
+                {
+                    yield return area;
+                }
+            }
+        }
     }
 }

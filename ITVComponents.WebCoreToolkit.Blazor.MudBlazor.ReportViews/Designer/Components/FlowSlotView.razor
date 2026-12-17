@@ -1,0 +1,34 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+
+@* A list of flow elements (body, page header, loop body, ...) with its menu to add elements *@
+
+<div class="itv-rd-slot">
+    <div class="itv-rd-slot-head">
+        <span class="itv-rd-slot-name">@Slot.Name</span>
+        <MudMenu Icon="@Icons.Material.Filled.Add" Size="Size.Small" Dense="true" title="@($"Add to {Slot.Name}")">
+            @foreach (var kind in Designer.Model.FlowKinds.Where(n => Slot.ItemType.IsAssignableFrom(n.Value)))
+            {
+                var name = kind.Key;
+                <MudMenuItem OnClick="@(() => Designer.Change(() => Designer.Model.AddElement(Slot, name), $"Adding a {name}"))">@name</MudMenuItem>
+            }
+        </MudMenu>
+    </div>
+    @if (Slot.Items.Count == 0)
+    {
+        <div class="itv-rd-slot-empty">empty</div>
+    }
+    @foreach (var item in Slot.Items.Cast<object>().ToList())
+    {
+        <FlowElementView Item="item" Slot="Slot" Version="Version" @key="item" />
+    }
+</div>
+
+@code {
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The list</summary>
+    [Parameter, EditorRequired] public DesignSlot Slot { get; set; } = default!;
+
+    /// <summary>Changes with every change of the report, so the view renders again</summary>
+    [Parameter] public int Version { get; set; }
+}

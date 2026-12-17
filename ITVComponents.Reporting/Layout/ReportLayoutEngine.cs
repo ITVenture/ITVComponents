@@ -72,7 +72,53 @@ namespace ITVComponents.Reporting.Layout
             }
 
             FillPageNumbers(retVal);
+            CollectAreas(retVal);
             return retVal;
+        }
+
+        /// <summary>
+        /// Takes the areas off the pages (they are not drawn) into <see cref="LayoutDocument.Areas"/>. An area below the
+        /// bottom of its page (in a block that was cut off) is cut off as well, or left out with a warning
+        /// </summary>
+        private static void CollectAreas(LayoutDocument document)
+        {
+            foreach (var page in document.Pages)
+            {
+                var areas = page.Primitives.OfType<AreaPrimitive>().ToList();
+                if (areas.Count == 0)
+                {
+                    continue;
+                }
+
+                page.Primitives.RemoveAll(n => n is AreaPrimitive);
+                foreach (var area in areas)
+                {
+                    float height = Math.Min(area.Height, page.Height - area.Y);
+                    if (height <= Tolerance)
+                    {
+                        document.Warnings.Add($"Page {page.Number}: the area '{area.Name}' lies below the page and is left out.");
+                        LogEnvironment.LogDebugEvent($"Report layout: the area '{area.Name}' lies below page {page.Number} and is left out.", LogSeverity.Warning);
+                        continue;
+                    }
+
+                    if (height < area.Height - Tolerance)
+                    {
+                        document.Warnings.Add($"Page {page.Number}: the area '{area.Name}' is cut off at the page bottom ({height:0.#} of {area.Height:0.#} mm).");
+                        LogEnvironment.LogDebugEvent($"Report layout: the area '{area.Name}' is cut off at the bottom of page {page.Number}.", LogSeverity.Warning);
+                    }
+
+                    document.Areas.Add(new LayoutArea
+                    {
+                        Name = area.Name,
+                        Page = page.Number,
+                        X = area.X,
+                        Y = area.Y,
+                        Width = area.Width,
+                        Height = height,
+                        Layer = area.Layer
+                    });
+                }
+            }
         }
 
         private static void PlaceContinuous(LayoutDocument document, PageSettings page, Margins margins, FlowOutput header, FlowOutput body, FlowOutput footer)

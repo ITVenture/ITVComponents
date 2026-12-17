@@ -1,0 +1,176 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+@using System.Collections
+@using System.Globalization
+@using System.IO
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@inject ISnackbar Snackbar
+
+@*
+    Edits the public properties of an object, found by reflection (DesignReflection): texts, numbers, switches, enums,
+    embedded images, nested objects (font, margins) and lists of plain objects (layers). Elements of extensions are
+    edited the same way; a property marked [Browsable(false)] is left out.
+    Every value goes through the design model, so it can be undone. Texts are taken when the field is left.
+*@
+
+<div class="@(Depth == 0 ? "itv-rd-grid" : "itv-rd-grid itv-rd-grid-nested")">
+    @foreach (var property in DesignReflection.PropertiesOf(Target.GetType()))
+    {
+        var p = property;
+        var value = p.Property.GetValue(Target);
+        switch (p.Editor)
+        {
+            case PropertyEditorKind.Text:
+                <MudTextField T="string" Label="@p.Name" Value="@((string?)value)" ValueChanged="@(v => SetText(p, v))"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Lines="@(p.Property.Name == "Text" ? 3 : 1)" AutoGrow="@(p.Property.Name == "Text")"
+                              Class="@(p.IsExpression ? "itv-rd-field itv-rd-expr" : "itv-rd-field")" />
+                break;
+            case PropertyEditorKind.Number:
+                <MudTextField T="string" Label="@p.Name" Value="@FormatNumber(value)" ValueChanged="@(v => SetNumber(p, v))"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="itv-rd-field itv-rd-number"
+                              Placeholder="@(p.IsNullable ? "(none)" : null)" />
+                break;
+            case PropertyEditorKind.Boolean:
+                <MudSwitch T="bool" Label="@p.Name" Value="@(value is true)" ValueChanged="@(v => Set(p, v))" Color="Color.Primary" Class="itv-rd-field" />
+                break;
+            case PropertyEditorKind.Enum:
+                <MudSelect T="string" Label="@p.Name" Value="@(value?.ToString() ?? string.Empty)" ValueChanged="@(v => SetEnum(p, v))"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="itv-rd-field">
+                    @if (p.IsNullable)
+                    {
+                        <MudSelectItem T="string" Value="@string.Empty">(none)</MudSelectItem>
+                    }
+                    @foreach (var name in Enum.GetNames(p.ValueType))
+                    {
+                        <MudSelectItem T="string" Value="@name">@DesignReflection.DisplayName(name)</MudSelectItem>
+                    }
+                </MudSelect>
+                break;
+            case PropertyEditorKind.Binary:
+                <div class="itv-rd-field itv-rd-binary">
+                    <MudText Typo="Typo.caption">@p.Name: @(value is byte[] { Length: > 0 } bytes ? $"{bytes.Length / 1024.0:0.#} KB" : "none")</MudText>
+                    <label>
+                        <InputFile OnChange="@(e => Upload(p, e))" accept="image/png,image/jpeg,image/gif" style="display:none" />
+                        <MudButton StartIcon="@Icons.Material.Filled.Upload" Size="Size.Small" Variant="Variant.Text" HtmlTag="span">Load</MudButton>
+                    </label>
+                    @if (value is byte[] { Length: > 0 })
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" title="Remove" OnClick="@(() => Set(p, null))" />
+                    }
+                </div>
+                break;
+            case PropertyEditorKind.Nested:
+                <div class="itv-rd-nested">
+                    <MudText Typo="Typo.subtitle2">@p.Name</MudText>
+                    @if (value is null)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add"
+                                   OnClick="@(() => Set(p, Activator.CreateInstance(p.ValueType)))">Set</MudButton>
+                    }
+                    else
+                    {
+                        <PropertyGrid Target="value" Depth="Depth + 1" Version="Version" />
+                    }
+                </div>
+                break;
+            case PropertyEditorKind.ItemList:
+                <div class="itv-rd-nested">
+                    <div class="itv-rd-props-head">
+                        <MudText Typo="Typo.subtitle2">@p.Name</MudText>
+                        <span class="itv-rd-spacer"></span>
+                        <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" title="Add"
+                                       OnClick="@(() => Designer.Change(() => Designer.Model.AddItem(Target, p.Property), "Adding"))" />
+                    </div>
+                    @foreach (var item in ((value as IList) ?? Array.Empty<object>()).Cast<object>().ToList())
+                    {
+                        <div class="itv-rd-item" @key="item">
+                            <PropertyGrid Target="item" Depth="Depth + 1" Version="Version" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" title="Remove"
+                                           OnClick="@(() => Designer.Change(() => Designer.Model.RemoveItem(Target, p.Property, item), "Removing"))" />
+                        </div>
+                    }
+                </div>
+                break;
+        }
+    }
+</div>
+
+@code {
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The object to edit</summary>
+    [Parameter, EditorRequired] public object Target { get; set; } = default!;
+
+    /// <summary>The nesting depth</summary>
+    [Parameter] public int Depth { get; set; }
+
+    /// <summary>Changes with every change of the report, so the view renders again</summary>
+    [Parameter] public int Version { get; set; }
+
+    private void Set(DesignProperty property, object? value)
+    {
+        Designer.Change(() => Designer.Model.SetValue(Target, property.Property, value), $"Setting {property.Name}");
+    }
+
+    private void SetText(DesignProperty property, string? value)
+    {
+        Set(property, string.IsNullOrEmpty(value) ? null : value);
+    }
+
+    private void SetEnum(DesignProperty property, string? value)
+    {
+        Set(property, string.IsNullOrEmpty(value) ? null : Enum.Parse(property.ValueType, value));
+    }
+
+    private static string? FormatNumber(object? value)
+    {
+        return value is IFormattable formattable ? formattable.ToString(null, CultureInfo.CurrentCulture) : null;
+    }
+
+    private void SetNumber(DesignProperty property, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            if (property.IsNullable)
+            {
+                Set(property, null);
+            }
+            else
+            {
+                Snackbar.Add($"{property.Name} needs a value.", Severity.Warning);
+            }
+
+            return;
+        }
+
+        // the current culture first, then with a dot
+        if (!decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out var number)
+            && !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out number))
+        {
+            Snackbar.Add($"'{text}' is no number.", Severity.Warning);
+            return;
+        }
+
+        Set(property, Convert.ChangeType(number, property.ValueType, CultureInfo.InvariantCulture));
+    }
+
+    private async Task Upload(DesignProperty property, InputFileChangeEventArgs e)
+    {
+        if (e.File is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var buffer = new MemoryStream();
+            await e.File.OpenReadStream(maxAllowedSize: 4 * 1024 * 1024).CopyToAsync(buffer);
+            Set(property, buffer.ToArray());
+        }
+        catch (IOException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: the image {e.File.Name} could not be loaded: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add("The image could not be loaded (at most 4 MB).", Severity.Error);
+        }
+    }
+}

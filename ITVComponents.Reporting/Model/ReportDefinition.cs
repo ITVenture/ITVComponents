@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.ComponentModel;
 
 namespace ITVComponents.Reporting.Model
 {
@@ -15,6 +16,7 @@ namespace ITVComponents.Reporting.Model
         /// <summary>
         /// Gets or sets the version of the markup format. Written with every markup, so a later format can still read older reports
         /// </summary>
+        [Browsable(false)]
         public int FormatVersion { get; set; } = CurrentFormatVersion;
 
         /// <summary>

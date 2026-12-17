@@ -12208,3 +12208,55 @@ Benutzertext mit dieser Zeichenfolge wird verfälscht.
 ### 160.6 Was zu tun ist
 
 Nichts. Neues Paket.
+
+## 161. Report-Designer (Blazor) und benannte Bereiche
+
+Neues Projekt `ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews` (Razor, MudBlazor), in `ITVComponents.sln`.
+Dazu in `ITVComponents.Reporting` die UI-unabhängige Designer-Logik und ein neues Element `area`.
+
+### 161.1 Komponente
+
+`<ReportDesigner @bind-Markup="markup" />` mit den Parametern `Markup`/`MarkupChanged`, `Registry` (Vorgabe: eine neue
+`ReportElementRegistry` mit den mitgelieferten Elementen), `FileName`, `Height` und `Grid` (Raster in mm).
+`GetMarkup()`/`GetMarkupAsync()` geben das aktuelle Markup. Gespeichert wird nichts: wohin, entscheidet der Host.
+Export und Import der JSON-Datei sind eingebaut. Braucht einen interaktiven Render-Modus.
+
+- Gliederung links (Seitenkopf, Body, Seitenfuss; Loop, Switch und Section verschachtelt), Bänder als Zeichenfläche in mm,
+  Eigenschaften rechts.
+- Elemente ziehen und in der Grösse ändern (Raster, mit Alt frei), Bandhöhe am unteren Rand; Pfeiltasten (Shift = 5 mm),
+  Entf, Ctrl+Z/Ctrl+Y.
+
+### 161.2 Designer-Logik (`ITVComponents.Reporting.Design`)
+
+- `ReportDesignModel`: Auswahl, Hinzufügen, Entfernen, Verschieben (auch in eine andere Liste), Duplizieren,
+  Undo/Redo über Markup-Stände (höchstens 100).
+- `DesignReflection` findet die Listen und editierbaren Eigenschaften über den Typ: ein registriertes
+  Erweiterungselement erscheint ohne eigenen Designer-Code in Menüs, Gliederung und Eigenschaften.
+  `[Browsable(false)]` blendet eine Eigenschaft aus.
+
+### 161.3 Benannte Bereiche (`area`)
+
+`AreaElement` zeichnet nichts. Nach dem Layout steht seine Lage in `LayoutDocument.Areas` (`LayoutArea`: Name, Seite
+ab 1, X/Y/Breite/Höhe in mm ab der linken oberen Seitenecke, Layer); `AreasNamed(name)` filtert. Zweck: etwas, das
+später dazukommt (Unterschrift, Datum der Unterschrift, Stempel), genau dorthin setzen, wohin das Layout das Feld
+geschoben hat.
+
+- `AreaName` ist eine Textvorlage (`Check_{Line.Article}`); leer = `Name` des Elements; ohne beides ein Fehler.
+- Ein Bereich erscheint einmal je Platzierung (Schleife, wiederholter Kopf, Seitenkopf/-fuss je Seite).
+- Unterhalb der Seite (in einem zu hohen Block) wird er abgeschnitten oder weggelassen, beides mit Warnung. Aus einem
+  Band mit Maximalhöhe gedrückt, fehlt er (jetzt geloggt, wie jedes weggelassene Element).
+
+SimpleReporting könnte Ähnliches über einen unsichtbaren Layer und `GetLayerObjects`; das liefert aber erst nach dem
+Zeichnen, in 1/100 Zoll und mit einem Layer je Name. `Areas` ist unabhängig von der Ausgabe.
+
+### 161.4 Weiteres
+
+`ColorText.TryParse`; `FormatVersion` ist `[Browsable(false)]`.
+
+### 161.5 Tests
+
+`ITVComponents.Reporting.Test`: 40/40 (neu `DesignModelTest`, `AreaTest`).
+
+### 161.6 Was zu tun ist
+
+Nichts. Neues Paket bzw. neues Element.

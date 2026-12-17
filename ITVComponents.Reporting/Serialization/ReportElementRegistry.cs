@@ -52,6 +52,7 @@ namespace ITVComponents.Reporting.Serialization
                 Register<ImageElement>("image");
                 Register<LineElement>("line");
                 Register<FrameElement>("frame");
+                Register<AreaElement>("area");
             }
         }
 

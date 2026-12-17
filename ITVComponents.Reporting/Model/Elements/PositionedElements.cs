@@ -216,6 +216,35 @@ namespace ITVComponents.Reporting.Model.Elements
     }
 
     /// <summary>
+    /// A named area that draws nothing: after the layout its place is reported in <see cref="LayoutDocument.Areas"/>, so that
+    /// something added later (a signature, the date of signing, a stamp) goes exactly there, wherever the layout moved it
+    /// </summary>
+    /// <remarks>
+    /// The area keeps its designed size: it neither grows nor shrinks. Pushed out of a band with a maximum height, it is left
+    /// out like any other element, and the name is missing from <see cref="LayoutDocument.Areas"/>.
+    /// </remarks>
+    public sealed class AreaElement : PositionedElement
+    {
+        /// <summary>
+        /// Gets or sets the name of the area, with placeholders (<see cref="TextTemplate"/>, e.g. <c>Signature{item.Index}</c>
+        /// in a loop); when empty, the name of the element
+        /// </summary>
+        public string AreaName { get; set; }
+
+        /// <inheritdoc />
+        public override ArrangedElement Arrange(ElementContext context)
+        {
+            var name = string.IsNullOrWhiteSpace(AreaName) ? Name : context.Format(AreaName);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new ReportExecutionException("An area needs a name (AreaName or Name).");
+            }
+
+            return new ArrangedElement(Height, new[] { Place(new AreaPrimitive { Name = name }, Height) });
+        }
+    }
+
+    /// <summary>
     /// A line from the top-left to the bottom-right corner of its box (height 0: horizontal, width 0: vertical)
     /// </summary>
     public sealed class LineElement : PositionedElement

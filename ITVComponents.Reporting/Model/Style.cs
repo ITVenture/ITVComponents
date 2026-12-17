@@ -90,6 +90,23 @@ namespace ITVComponents.Reporting.Model
                 return null;
             }
 
+            return TryParse(text, out var retVal)
+                ? retVal
+                : throw new FormatException($"'{text.Trim()}' is no color (expected #RGB, #RRGGBB, #AARRGGBB or a color name).");
+        }
+
+        /// <summary>
+        /// Parses a color without throwing
+        /// </summary>
+        /// <returns>whether the text is a color (null or empty is none)</returns>
+        public static bool TryParse(string text, out Color color)
+        {
+            color = default;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
             text = text.Trim();
             if (text[0] == '#')
             {
@@ -101,7 +118,8 @@ namespace ITVComponents.Reporting.Model
 
                 if ((hex.Length == 6 || hex.Length == 8) && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value))
                 {
-                    return hex.Length == 6 ? Color.FromArgb(unchecked((int)(0xFF000000 | value))) : Color.FromArgb(unchecked((int)value));
+                    color = hex.Length == 6 ? Color.FromArgb(unchecked((int)(0xFF000000 | value))) : Color.FromArgb(unchecked((int)value));
+                    return true;
                 }
             }
             else
@@ -109,11 +127,12 @@ namespace ITVComponents.Reporting.Model
                 var named = Color.FromName(text);
                 if (named.IsKnownColor)
                 {
-                    return named;
+                    color = named;
+                    return true;
                 }
             }
 
-            throw new FormatException($"'{text}' is no color (expected #RGB, #RRGGBB, #AARRGGBB or a color name).");
+            return false;
         }
     }
 }

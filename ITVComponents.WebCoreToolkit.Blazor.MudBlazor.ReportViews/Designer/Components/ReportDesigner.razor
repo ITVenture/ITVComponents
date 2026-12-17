@@ -1,0 +1,401 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+@using System.Globalization
+@using System.IO
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@implements IAsyncDisposable
+
+@*
+    The report designer: edits the markup of a report. It does not store anything - the host gets the markup with
+    GetMarkup()/GetMarkupAsync() or through MarkupChanged and keeps it where it wants. Export downloads the markup as a
+    file, import loads one.
+
+    Which element kinds it offers comes from the registry (Registry): extensions registered there appear in the menus,
+    and the property grid edits their public properties without designer code of their own.
+
+    Host requirement: an interactive render mode (the designer handles pointer and keyboard input).
+*@
+
+<CascadingValue Value="this" IsFixed="true">
+    <div class="itv-rd" @ref="hostEl" tabindex="0" data-rd-grid="@Num(Grid)">
+        <MudToolBar Dense="true" Class="itv-rd-toolbar" Gutters="false">
+            <MudTooltip Text="Undo (Ctrl+Z)">
+                <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small" Disabled="@(!Model.CanUndo)" OnClick="Undo" />
+            </MudTooltip>
+            <MudTooltip Text="Redo (Ctrl+Y)">
+                <MudIconButton Icon="@Icons.Material.Filled.Redo" Size="Size.Small" Disabled="@(!Model.CanRedo)" OnClick="Redo" />
+            </MudTooltip>
+            <MudDivider Vertical="true" FlexItem="true" Class="mx-2" />
+            <MudTooltip Text="Report settings: page size, margins, mode, layers">
+                <MudButton StartIcon="@Icons.Material.Filled.Tune" Size="Size.Small" Variant="Variant.Text"
+                           OnClick="@(() => Model.Select(Model.Report))">Report</MudButton>
+            </MudTooltip>
+            <MudText Typo="Typo.caption" Class="ml-2 mud-text-secondary">
+                @PageSummary
+            </MudText>
+            <MudSpacer />
+            <MudTooltip Text="Zoom out">
+                <MudIconButton Icon="@Icons.Material.Filled.ZoomOut" Size="Size.Small" OnClick="@(() => SetZoom(Zoom / 1.25F))" />
+            </MudTooltip>
+            <MudText Typo="Typo.caption" Class="itv-rd-zoom">@((int)Math.Round(Zoom / DefaultZoom * 100))%</MudText>
+            <MudTooltip Text="Zoom in">
+                <MudIconButton Icon="@Icons.Material.Filled.ZoomIn" Size="Size.Small" OnClick="@(() => SetZoom(Zoom * 1.25F))" />
+            </MudTooltip>
+            <MudDivider Vertical="true" FlexItem="true" Class="mx-2" />
+            <MudTooltip Text="Start a new, empty report">
+                <MudIconButton Icon="@Icons.Material.Filled.NoteAdd" Size="Size.Small" OnClick="NewReport" />
+            </MudTooltip>
+            <MudButton StartIcon="@Icons.Material.Filled.Download" Size="Size.Small" Variant="Variant.Text" OnClick="Export">Export</MudButton>
+            <label class="mr-1">
+                <InputFile OnChange="Import" accept=".json" style="display:none" />
+                <MudButton StartIcon="@Icons.Material.Filled.Upload" Size="Size.Small" Variant="Variant.Text" HtmlTag="span">Import</MudButton>
+            </label>
+        </MudToolBar>
+        <div class="itv-rd-main" style="@($"height:{Height}")">
+            <div class="itv-rd-outline">
+                @foreach (var slot in DesignReflection.SlotsOf(Model.Report).Where(n => n.Kind == SlotKind.Flow))
+                {
+                    <FlowSlotView Slot="slot" Version="version" />
+                }
+            </div>
+            <div class="itv-rd-properties">
+                <PropertyPanel Target="Model.Selected" Version="version" />
+            </div>
+        </div>
+    </div>
+</CascadingValue>
+
+@code {
+    private const float DefaultZoom = 3F;
+
+    private ElementReference hostEl;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ReportDesigner>? selfRef;
+    private ReportDesignModel? model;
+    private ReportElementRegistry? usedRegistry;
+    private string? lastMarkup;
+    private int version;
+
+    /// <summary>The markup to edit. A changed value (other than the one this designer reported) is loaded</summary>
+    [Parameter] public string? Markup { get; set; }
+
+    /// <summary>Called with the new markup after every change</summary>
+    [Parameter] public EventCallback<string> MarkupChanged { get; set; }
+
+    /// <summary>The element kinds the designer offers; null for the elements of ITVComponents.Reporting</summary>
+    [Parameter] public ReportElementRegistry? Registry { get; set; }
+
+    /// <summary>The file name of the export</summary>
+    [Parameter] public string FileName { get; set; } = "report.json";
+
+    /// <summary>The height of the work area (CSS)</summary>
+    [Parameter] public string Height { get; set; } = "70vh";
+
+    /// <summary>The grid elements snap to, in mm (Alt while dragging: no snapping)</summary>
+    [Parameter] public float Grid { get; set; } = 1F;
+
+    /// <summary>Gets the design model (report, selection, changes)</summary>
+    public ReportDesignModel Model => model ??= CreateModel(null);
+
+    /// <summary>Gets the zoom: pixels per mm</summary>
+    public float Zoom { get; private set; } = DefaultZoom;
+
+    /// <summary>Gets the width of the content area of the pages, in mm</summary>
+    public float ContentWidth
+    {
+        get
+        {
+            var page = Model.Report.Page ?? new PageSettings();
+            var margins = page.Margins ?? new Margins();
+            return Math.Max(10F, page.Width - margins.Left - margins.Right);
+        }
+    }
+
+    /// <summary>
+    /// Gets the markup of the report as it is now
+    /// </summary>
+    public string GetMarkup() => Model.GetMarkup();
+
+    /// <summary>
+    /// Gets the markup of the report as it is now
+    /// </summary>
+    public Task<string> GetMarkupAsync() => Task.FromResult(GetMarkup());
+
+    /// <summary>
+    /// Loads a markup (can be undone)
+    /// </summary>
+    /// <exception cref="ReportMarkupException">the markup is invalid</exception>
+    public void LoadMarkup(string markup)
+    {
+        Model.Load(markup);
+    }
+
+    /// <summary>
+    /// Gets the name of the kind of an object, for display
+    /// </summary>
+    public string KindName(object item)
+    {
+        return Model.Registry.KindOf(item.GetType()) ?? DesignReflection.DisplayName(item.GetType().Name);
+    }
+
+    /// <summary>
+    /// Formats a number for SVG and data attributes (always with a dot)
+    /// </summary>
+    public static string Num(float value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    protected override void OnParametersSet()
+    {
+        var registry = Registry ?? usedRegistry ?? new ReportElementRegistry();
+        if (model == null || !ReferenceEquals(registry, usedRegistry))
+        {
+            usedRegistry = registry;
+            model = CreateModel(Markup);
+            lastMarkup = Markup;
+        }
+        else if (Markup != lastMarkup)
+        {
+            lastMarkup = Markup;
+            if (!string.IsNullOrWhiteSpace(Markup) && Markup != model.GetMarkup())
+            {
+                model.Changed -= OnModelChanged;
+                model = CreateModel(Markup);
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        selfRef = DotNetObjectReference.Create(this);
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews/report-designer.js");
+            await module.InvokeVoidAsync("attach", hostEl, selfRef);
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit ended before the interop was attached: {ex.Message}", LogSeverity.Report);
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: the interop could not be attached: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add("The designer canvas could not be initialized; moving elements with the mouse is not available.", Severity.Warning);
+        }
+    }
+
+    private ReportDesignModel CreateModel(string? markup)
+    {
+        var registry = usedRegistry ??= Registry ?? new ReportElementRegistry();
+        ReportDefinition? report = null;
+        if (!string.IsNullOrWhiteSpace(markup))
+        {
+            try
+            {
+                report = ReportMarkup.Read(markup, registry);
+            }
+            catch (ReportMarkupException ex)
+            {
+                LogEnvironment.LogEvent($"Report designer: the markup could not be read, starting with an empty report: {ex.OutlineException()}", LogSeverity.Error);
+                Snackbar.Add($"The report could not be read: {ex.Message}", Severity.Error);
+            }
+        }
+
+        var retVal = new ReportDesignModel(registry, report);
+        retVal.Changed += OnModelChanged;
+        return retVal;
+    }
+
+    private void OnModelChanged()
+    {
+        version++;
+        var markup = Model.GetMarkup();
+        if (markup != lastMarkup)
+        {
+            lastMarkup = markup;
+            if (MarkupChanged.HasDelegate)
+            {
+                _ = InvokeAsync(() => MarkupChanged.InvokeAsync(markup));
+            }
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string PageSummary
+    {
+        get
+        {
+            var page = Model.Report.Page ?? new PageSettings();
+            return page.Mode == PageMode.Continuous
+                ? $"continuous, {Num(page.Width)} mm wide"
+                : $"{Num(page.Width)} × {Num(page.Height)} mm";
+        }
+    }
+
+    private void SetZoom(float zoom)
+    {
+        Zoom = Math.Clamp(zoom, 1F, 12F);
+        version++;
+    }
+
+    private void Undo() => Model.Undo();
+
+    private void Redo() => Model.Redo();
+
+    private void NewReport() => Model.New();
+
+    /// <summary>
+    /// Runs a change of the model and reports a failure instead of throwing
+    /// </summary>
+    public void Change(Action change, string what)
+    {
+        try
+        {
+            change();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ReportMarkupException)
+        {
+            LogEnvironment.LogDebugEvent($"Report designer: {what} failed: {ex.OutlineException()}", LogSeverity.Warning);
+            Snackbar.Add($"{what} failed: {ex.Message}", Severity.Warning);
+        }
+    }
+
+    private async Task Export()
+    {
+        if (module == null)
+        {
+            Snackbar.Add("The export is not available yet.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            await module.InvokeVoidAsync("downloadText", FileName, GetMarkup());
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit ended during the export: {ex.Message}", LogSeverity.Report);
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: export failed: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add("Export failed.", Severity.Error);
+        }
+    }
+
+    private async Task Import(InputFileChangeEventArgs e)
+    {
+        if (e.File is null)
+        {
+            return;
+        }
+
+        string markup;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(maxAllowedSize: 16 * 1024 * 1024));
+            markup = await reader.ReadToEndAsync();
+        }
+        catch (IOException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: the file {e.File.Name} could not be read: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add("The file could not be read.", Severity.Error);
+            return;
+        }
+
+        Change(() => Model.Load(markup), "Import");
+    }
+
+    [JSInvokable]
+    public void OnElementClicked(int id)
+    {
+        if (Model.ById(id) is { } item)
+        {
+            Model.Select(item);
+        }
+    }
+
+    [JSInvokable]
+    public void OnElementBounds(int id, float x, float y, float width, float height)
+    {
+        if (Model.ById(id) is IPositionedElement element)
+        {
+            Model.SetBounds(element, Round(x), Round(y), Round(width), Round(height));
+        }
+    }
+
+    [JSInvokable]
+    public void OnBandClicked(int id, float x, float y)
+    {
+        if (Model.ById(id) is { } band)
+        {
+            Model.Select(band);
+        }
+    }
+
+    [JSInvokable]
+    public void OnBandHeight(int id, float height)
+    {
+        if (Model.ById(id) is BandElement band)
+        {
+            Model.SetValue(band, typeof(BandElement).GetProperty(nameof(BandElement.Height))!, Round(height));
+        }
+    }
+
+    [JSInvokable]
+    public void OnDeleteKey()
+    {
+        var selected = Model.Selected;
+        if (selected != null && !ReferenceEquals(selected, Model.Report) && Model.SlotOf(selected) != null)
+        {
+            Change(() => Model.Remove(selected), "Delete");
+        }
+    }
+
+    [JSInvokable]
+    public void OnNudge(float dx, float dy)
+    {
+        if (Model.Selected is IPositionedElement element)
+        {
+            Model.SetBounds(element, Round(element.X + dx), Round(element.Y + dy), element.Width, element.Height);
+        }
+    }
+
+    [JSInvokable]
+    public void OnUndo() => Model.Undo();
+
+    [JSInvokable]
+    public void OnRedo() => Model.Redo();
+
+    private static float Round(float value) => (float)Math.Round(value, 1);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (model != null)
+        {
+            model.Changed -= OnModelChanged;
+        }
+
+        try
+        {
+            if (module != null)
+            {
+                await module.InvokeVoidAsync("detach", hostEl);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit already ended when detaching: {ex.Message}", LogSeverity.Report);
+        }
+
+        selfRef?.Dispose();
+    }
+}

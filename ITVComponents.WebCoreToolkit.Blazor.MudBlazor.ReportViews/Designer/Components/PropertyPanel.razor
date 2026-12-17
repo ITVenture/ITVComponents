@@ -1,0 +1,39 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+
+@* The properties of the selected object, with the actions that apply to it *@
+
+@if (Target is null)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary pa-2">
+        Select an element in the outline or on a band to edit it. "Report" in the toolbar edits page size, margins,
+        the page mode (paged or continuous paper) and the layers.
+    </MudText>
+}
+else
+{
+    <div class="itv-rd-props-head">
+        <MudText Typo="Typo.subtitle1">@(ReferenceEquals(Target, Designer.Model.Report) ? "Report" : Designer.KindName(Target))</MudText>
+        <span class="itv-rd-spacer"></span>
+        @if (Designer.Model.SlotOf(Target) != null)
+        {
+            @if (Target is IDocumentElement element)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" title="Duplicate"
+                               OnClick="@(() => Designer.Change(() => Designer.Model.Duplicate(element), "Duplicating"))" />
+            }
+            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" title="Delete (Del)"
+                           OnClick="@(() => Designer.Change(() => Designer.Model.Remove(Target), "Deleting"))" />
+        }
+    </div>
+    <PropertyGrid Target="Target" Version="Version" @key="Target" />
+}
+
+@code {
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The selected object</summary>
+    [Parameter] public object? Target { get; set; }
+
+    /// <summary>Changes with every change of the report, so the view renders again</summary>
+    [Parameter] public int Version { get; set; }
+}
