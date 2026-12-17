@@ -1,0 +1,357 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+@using System.Globalization
+@using System.IO
+@using System.Text.Json
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@using ITVComponents.Reporting.Execution
+@using ITVComponents.Reporting.Layout
+@using ITVComponents.Reporting.Output
+@implements IDisposable
+
+@*
+    The preview: lays the report out with its sample data and draws the pages as SVG. Texts are broken into lines the way
+    the output does it when the measurement comes from the output (ReportDesigner.DocumentFactory or a TextMeasurer of the
+    PreviewContext); otherwise they are measured approximately and say so.
+*@
+
+<div class="itv-rd-preview-side">
+    <MudText Typo="Typo.subtitle2">Sample data</MudText>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+        A JSON object; its properties are the parameters of the report. Stored with the report, used only here.
+    </MudText>
+    <MudTextField T="string" @bind-Value="sampleText" Lines="12" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Class="itv-rd-field itv-rd-expr" Error="@(sampleError != null)" ErrorText="@sampleError" />
+    <div class="itv-rd-preview-actions">
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Check"
+                   Disabled="@(sampleText == appliedSampleText)" OnClick="ApplySampleData">Apply</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Refresh" OnClick="RefreshAsync">Refresh</MudButton>
+    </div>
+
+    @if (busy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="MudBlazor.Color.Primary" Class="my-2" />
+    }
+
+    @if (error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">@error</MudAlert>
+    }
+
+    @if (result != null)
+    {
+        @if (result.ApproximateMeasurement)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="my-2">
+                Measured approximately: line breaks may differ from the printed output.
+            </MudAlert>
+        }
+
+        @foreach (var warning in result.Layout.Warnings)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="my-1">@warning</MudAlert>
+        }
+
+        <div class="itv-rd-preview-areas">
+            <MudSwitch T="bool" @bind-Value="showAreas" Size="Size.Small" Color="MudBlazor.Color.Primary">Show areas</MudSwitch>
+            @if (result.Layout.Areas.Count == 0)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">No areas.</MudText>
+            }
+            else
+            {
+                @foreach (var area in result.Layout.Areas)
+                {
+                    <div class="itv-rd-preview-area">
+                        <span class="itv-rd-expr-text">@area.Name</span>
+                        <span class="mud-text-secondary">
+                            page @area.Page, @Mm(area.X) / @Mm(area.Y), @Mm(area.Width) × @Mm(area.Height) mm
+                        </span>
+                    </div>
+                }
+            }
+        </div>
+    }
+</div>
+<div class="itv-rd-preview-pages">
+    @if (result != null)
+    {
+        var count = result.Layout.Pages.Count;
+        @foreach (var layoutPage in result.Layout.Pages)
+        {
+            <div class="itv-rd-preview-pagebox">
+                <svg class="itv-rd-preview-page" xmlns="http://www.w3.org/2000/svg"
+                     width="@ReportDesigner.Num(layoutPage.Width * Designer.Zoom)" height="@ReportDesigner.Num(layoutPage.Height * Designer.Zoom)"
+                     viewBox="0 0 @ReportDesigner.Num(layoutPage.Width) @ReportDesigner.Num(layoutPage.Height)">
+                    <rect width="@ReportDesigner.Num(layoutPage.Width)" height="@ReportDesigner.Num(layoutPage.Height)" fill="#fff" />
+                    @foreach (var primitive in layoutPage.Primitives.Where(IsShown))
+                    {
+                        @switch (primitive)
+                        {
+                            case FramePrimitive frame:
+                                <rect x="@ReportDesigner.Num(frame.X)" y="@ReportDesigner.Num(frame.Y)"
+                                      width="@ReportDesigner.Num(frame.Width)" height="@ReportDesigner.Num(frame.Height)"
+                                      fill="@Svg(frame.FillColor, "none")" stroke="@Svg(frame.LineColor, "none")" stroke-width="0.2" />
+                                break;
+                            case LinePrimitive line:
+                                <line x1="@ReportDesigner.Num(line.X)" y1="@ReportDesigner.Num(line.Y)"
+                                      x2="@ReportDesigner.Num(line.X + line.Width)" y2="@ReportDesigner.Num(line.Y + line.Height)"
+                                      stroke="@Svg(line.Color, "#000")" stroke-width="0.2" />
+                                break;
+                            case ImagePrimitive image when image.Data is { Length: > 0 }:
+                                <image href="@($"data:{BandCanvas.ImageMime(image.Data)};base64,{Convert.ToBase64String(image.Data)}")"
+                                       x="@ReportDesigner.Num(image.X)" y="@ReportDesigner.Num(image.Y)"
+                                       width="@ReportDesigner.Num(image.Width)" height="@ReportDesigner.Num(image.Height)"
+                                       preserveAspectRatio="xMidYMid meet" />
+                                break;
+                            case TextPrimitive text when result.Texts.TryGetValue(text, out var arranged):
+                                @SvgText(arranged)
+                                break;
+                        }
+                    }
+                    @if (showAreas)
+                    {
+                        @foreach (var area in result.Layout.Areas.Where(n => n.Page == layoutPage.Number))
+                        {
+                            <rect class="itv-rd-area" x="@ReportDesigner.Num(area.X)" y="@ReportDesigner.Num(area.Y)"
+                                  width="@ReportDesigner.Num(area.Width)" height="@ReportDesigner.Num(area.Height)" />
+                            @AreaLabel(area)
+                        }
+                    }
+                </svg>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Page @layoutPage.Number of @count</MudText>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private ReportPreviewResult? result;
+    private string? error;
+    private bool busy;
+    private bool showAreas = true;
+    private string? sampleText;
+    private string? appliedSampleText;
+    private string? sampleError;
+    private int? shownVersion;
+    private int runs;
+    private ITVComponents.SimpleReporting.IDocument? measuringDocument;
+
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>Changes with every change of the view (e.g. zoom), so the preview renders again</summary>
+    [Parameter] public int Version { get; set; }
+
+    /// <summary>Changes with every change of the report, so the preview is laid out again</summary>
+    [Parameter] public int ReportVersion { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (shownVersion == ReportVersion)
+        {
+            return;
+        }
+
+        shownVersion = ReportVersion;
+        var stored = SampleDataText();
+        if (stored != appliedSampleText)
+        {
+            // the sample data changed in the report (first view, undo, import): show it
+            appliedSampleText = stored;
+            sampleText = stored;
+            sampleError = null;
+        }
+
+        await RefreshAsync();
+    }
+
+    /// <summary>
+    /// Lays out the report again
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        int run = ++runs;
+        busy = true;
+        error = null;
+        StateHasChanged();
+        try
+        {
+            // an independent copy: data sources of extensions run on it, not on the edited report
+            var report = ReportMarkup.Read(Designer.Model.GetMarkup(), Designer.Model.Registry);
+            var context = Designer.PreviewContext?.Invoke() ?? new ReportExecutionContext();
+            if (context.TextMeasurer == null && Designer.DocumentFactory != null)
+            {
+                context.TextMeasurer = new DocumentTextMeasurer(MeasuringDocument());
+            }
+
+            var created = await ReportPreview.CreateAsync(report, context);
+            if (run == runs)
+            {
+                result = created;
+            }
+        }
+        catch (ReportExecutionException ex)
+        {
+            LogEnvironment.LogDebugEvent($"Report preview: the report could not be laid out: {ex.OutlineException()}", LogSeverity.Warning);
+            error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report preview failed: {ex.OutlineException()}", LogSeverity.Error);
+            error = $"The preview failed: {ex.Message}";
+        }
+        finally
+        {
+            if (run == runs)
+            {
+                busy = false;
+            }
+        }
+    }
+
+    private ITVComponents.SimpleReporting.IDocument MeasuringDocument()
+    {
+        if (measuringDocument == null)
+        {
+            measuringDocument = Designer.DocumentFactory!(new MemoryStream());
+            measuringDocument.InitializeDocument();
+        }
+
+        return measuringDocument;
+    }
+
+    private string? SampleDataText()
+    {
+        return Designer.Model.Report.SampleData is { } data
+            ? JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true })
+            : null;
+    }
+
+    private void ApplySampleData()
+    {
+        JsonElement? value = null;
+        if (!string.IsNullOrWhiteSpace(sampleText))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(sampleText, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    sampleError = "The sample data must be a JSON object, e.g. { \"Customer\": { \"Name\": \"Muster AG\" } }.";
+                    return;
+                }
+
+                value = document.RootElement.Clone();
+            }
+            catch (JsonException ex)
+            {
+                LogEnvironment.LogDebugEvent($"Report preview: invalid sample data: {ex.Message}", LogSeverity.Warning);
+                sampleError = $"Invalid JSON: {ex.Message}";
+                return;
+            }
+        }
+
+        sampleError = null;
+        Designer.Change(() => Designer.Model.SetValue(Designer.Model.Report, typeof(ReportDefinition).GetProperty(nameof(ReportDefinition.SampleData))!, value), "Setting the sample data");
+    }
+
+    private bool IsShown(LayoutPrimitive primitive)
+    {
+        if (string.IsNullOrEmpty(primitive.Layer) || result == null)
+        {
+            return true;
+        }
+
+        var layer = result.Layout.Layers.FirstOrDefault(n => n.Name == primitive.Layer);
+        return layer == null || layer.Show;
+    }
+
+    private static string Mm(float value) => value.ToString("0.#", CultureInfo.CurrentCulture);
+
+    private static string Svg(System.Drawing.Color? color, string fallback)
+    {
+        if (color is not { } c)
+        {
+            return fallback;
+        }
+
+        return c.A == 255
+            ? $"#{c.R:X2}{c.G:X2}{c.B:X2}"
+            : $"rgba({c.R},{c.G},{c.B},{(c.A / 255F).ToString("0.##", CultureInfo.InvariantCulture)})";
+    }
+
+    // Razor reads <text> as its own pseudo tag: SVG texts are built here
+    private static RenderFragment SvgText(PreviewText text) => builder =>
+    {
+        builder.OpenElement(0, "text");
+        builder.AddAttribute(1, "font-family", text.Font.Family);
+        builder.AddAttribute(2, "font-size", ReportDesigner.Num(text.Size));
+        builder.AddAttribute(3, "font-weight", text.Font.Bold ? "bold" : "normal");
+        builder.AddAttribute(4, "font-style", text.Font.Italic ? "italic" : "normal");
+        builder.AddAttribute(5, "text-decoration", Decoration(text.Font));
+        builder.AddAttribute(6, "fill", Svg(text.Color, "#000"));
+        builder.AddAttribute(7, "text-anchor", Anchor(text.Alignment));
+        builder.AddAttribute(8, "style", "white-space:pre");
+        foreach (var line in text.Lines)
+        {
+            builder.OpenElement(9, "tspan");
+            builder.AddAttribute(10, "x", ReportDesigner.Num(text.X));
+            builder.AddAttribute(11, "y", ReportDesigner.Num(line.Baseline));
+            builder.AddContent(12, line.Text);
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+    };
+
+    private static RenderFragment AreaLabel(LayoutArea area) => builder =>
+    {
+        builder.OpenElement(0, "text");
+        builder.AddAttribute(1, "class", "itv-rd-area-text");
+        builder.AddAttribute(2, "x", ReportDesigner.Num(area.X + 1));
+        builder.AddAttribute(3, "y", ReportDesigner.Num(area.Y + 3));
+        builder.AddAttribute(4, "font-size", "2.5");
+        builder.AddContent(5, area.Name);
+        builder.CloseElement();
+    };
+
+    private static string Anchor(HorizontalTextAlignment alignment) => alignment switch
+    {
+        HorizontalTextAlignment.Center => "middle",
+        HorizontalTextAlignment.Right => "end",
+        _ => "start"
+    };
+
+    private static string Decoration(FontSpec font)
+    {
+        var parts = new List<string>();
+        if (font.Underline)
+        {
+            parts.Add("underline");
+        }
+
+        if (font.Strikeout)
+        {
+            parts.Add("line-through");
+        }
+
+        return parts.Count == 0 ? "none" : string.Join(" ", parts);
+    }
+
+    public void Dispose()
+    {
+        if (measuringDocument == null)
+        {
+            return;
+        }
+
+        try
+        {
+            measuringDocument.Dispose();
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report preview: the measuring document could not be released: {ex.OutlineException()}", LogSeverity.Warning);
+        }
+    }
+}

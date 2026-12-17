@@ -200,7 +200,7 @@
         }
     };
 
-    private static string ImageMime(byte[] data)
+    internal static string ImageMime(byte[] data)
     {
         return data.Length > 3 && data[0] == 0xFF && data[1] == 0xD8 ? "image/jpeg"
             : data.Length > 3 && data[0] == 0x47 && data[1] == 0x49 ? "image/gif"

@@ -157,6 +157,18 @@ export function detach(host) {
     instances.delete(host);
 }
 
+export function downloadBytes(filename, contentType, bytes) {
+    const blob = new Blob([bytes], { type: contentType || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'report.pdf';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
 export function downloadText(filename, text) {
     const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

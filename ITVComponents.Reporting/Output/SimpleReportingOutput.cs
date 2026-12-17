@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,6 +8,7 @@ using ITVComponents.Reporting.Execution;
 using ITVComponents.Reporting.Layout;
 using ITVComponents.Reporting.Model;
 using ITVComponents.SimpleReporting;
+using ITVComponents.SimpleReporting.Helpers;
 using StringAlignment = ITVComponents.SimpleReporting.StringAlignment;
 
 namespace ITVComponents.Reporting.Output
@@ -152,7 +154,7 @@ namespace ITVComponents.Reporting.Output
     /// <summary>
     /// Measures text with a SimpleReporting document, the way it draws it
     /// </summary>
-    public sealed class DocumentTextMeasurer : ITextMeasurer
+    public sealed class DocumentTextMeasurer : ITextMeasurer, ITextLineBreaker
     {
         /// <summary>
         /// The part of the box width SimpleReporting does not use for text when it draws (1/100 inch)
@@ -177,6 +179,15 @@ namespace ITVComponents.Reporting.Output
             var size = document.MeasureText(text, font.Family, font.Size, font.ToFontStyle(), new SizeF(width, 0),
                 StringAlignment.Near, StringAlignment.Near, SimpleReportingOutput.ToUnits(lineHeight));
             return (SimpleReportingOutput.ToMm(size.Width + TextInset), SimpleReportingOutput.ToMm(size.Height));
+        }
+
+        /// <inheritdoc />
+        public IList<string> WrapLines(string text, FontSpec font, float maxWidth)
+        {
+            // the same line breaking and width as the measurement above (SimpleReporting breaks with TextLayout as well)
+            double width = maxWidth > 0 ? Math.Max(SimpleReportingOutput.ToUnits(maxWidth) - TextInset, 1F) : 0;
+            return TextLayout.WrapLines(text ?? string.Empty, width,
+                n => document.MeasureText(n, font.Family, font.Size, font.ToFontStyle(), SizeF.Empty, StringAlignment.Near, StringAlignment.Near).Width);
         }
     }
 }

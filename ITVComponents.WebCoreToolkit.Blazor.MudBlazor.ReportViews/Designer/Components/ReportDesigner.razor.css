@@ -38,6 +38,59 @@
     border-left: 1px solid var(--mud-palette-lines-default, #e0e0e0);
 }
 
+/* preview */
+
+.itv-rd ::deep .itv-rd-preview-side {
+    flex: 0 0 340px;
+    overflow: auto;
+    padding: 8px;
+    border-right: 1px solid var(--mud-palette-lines-default, #e0e0e0);
+}
+
+.itv-rd ::deep .itv-rd-preview-actions {
+    display: flex;
+    gap: 4px;
+    margin: 4px 0;
+}
+
+.itv-rd ::deep .itv-rd-preview-areas {
+    margin-top: 8px;
+}
+
+.itv-rd ::deep .itv-rd-preview-area {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.8rem;
+    padding: 2px 0;
+}
+
+.itv-rd ::deep .itv-rd-expr-text {
+    font-family: monospace;
+}
+
+.itv-rd ::deep .itv-rd-preview-pages {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 16px;
+    background: var(--mud-palette-background-gray, #e8e8e8);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+}
+
+.itv-rd ::deep .itv-rd-preview-pagebox {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.itv-rd ::deep .itv-rd-preview-page {
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    flex: 0 0 auto;
+}
+
 .itv-rd ::deep .itv-rd-spacer {
     flex: 1 1 auto;
 }

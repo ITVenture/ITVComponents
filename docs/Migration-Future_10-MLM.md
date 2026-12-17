@@ -12260,3 +12260,43 @@ Zeichnen, in 1/100 Zoll und mit einem Layer je Name. `Areas` ist unabhängig von
 ### 161.6 Was zu tun ist
 
 Nichts. Neues Paket bzw. neues Element.
+
+## 162. Report-Designer: Vorschau mit Beispieldaten und PDF
+
+Der `ReportDesigner` (§161) schaltet in der Toolbar zwischen „Design“ und „Preview“ um. Die Vorschau legt eine Kopie des
+Berichts aus und zeichnet die Seiten als SVG, mit Warnungen, Fehlern und der Liste der benannten Bereiche (§161.3,
+einblendbar). Nach jeder Änderung wird neu ausgelegt; Zoom zeichnet nur neu. Ausgeblendete Layer (`Show = false`)
+erscheinen nicht.
+
+### 162.1 Beispieldaten
+
+`ReportDefinition.SampleData` (JSON-Objekt, im Markup gespeichert, im Designer nicht im Eigenschaften-Panel): seine
+Eigenschaften werden Parameter des Berichts. Objekte werden Dictionaries, Arrays Listen (speisen Schleifen), Zahlen `long`
+bzw. `decimal`, Texte im ISO-Datumsformat `DateTime`. Nur Vorschau und PDF-Knopf verwenden sie (`ReportPreview.ApplySampleData`).
+
+### 162.2 Parameter für den Host
+
+- `DocumentFactory` (`Func<Stream, IDocument>`, z.B. `s => new PdfDocumentGenerator { TargetStream = s }`): die Vorschau
+  misst Texte damit wie die Ausgabe; zusätzlich erscheint der Knopf „PDF“ (rendert mit den Beispieldaten und lädt herunter).
+  Ohne: Näherungsmessung (`ApproximateTextMeasurer`), die Vorschau sagt das, kein PDF-Knopf. ReportViews hängt damit nicht
+  von PDFsharp ab.
+- `PreviewContext` (`Func<ReportExecutionContext>`): Services, PluginFactory, Kultur, feste Parameter - so laufen auch
+  Datenquellen-Erweiterungen in der Vorschau.
+
+### 162.3 Reporting
+
+- `ITextLineBreaker`: eine Messung, die sagt, wo sie umbricht. `DocumentTextMeasurer` implementiert es mit
+  `TextLayout.WrapLines` wie SimpleReporting beim Zeichnen.
+- `ApproximateTextMeasurer`: Messung ohne Schriftmaschine (Durchschnittsbreiten einer Arial-ähnlichen Schrift).
+- `ReportPreview.CreateAsync`: Layout mit Beispieldaten und den Zeilen jedes Textes.
+
+**Falle (Razor):** eine Variable `page` macht aus `@page.Number` die `@page`-Direktive (RZ2005); `<text>` ist ein
+Razor-Pseudotag - SVG-Texte entstehen deshalb im RenderFragment-Builder.
+
+### 162.4 Tests
+
+`ITVComponents.Reporting.Test`: 48/48 (neu `PreviewTest`).
+
+### 162.5 Was zu tun ist
+
+Nichts.

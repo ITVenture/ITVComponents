@@ -3,6 +3,8 @@
 @using System.IO
 @using ITVComponents.Helpers
 @using ITVComponents.Logging
+@using ITVComponents.Reporting.Execution
+@using ITVComponents.Reporting.Output
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 @implements IAsyncDisposable
@@ -16,6 +18,11 @@
     and the property grid edits their public properties without designer code of their own.
 
     Host requirement: an interactive render mode (the designer handles pointer and keyboard input).
+
+    Preview: lays the report out with the sample data stored in the report. PreviewContext gives the execution context
+    (services, plugin factory, text measurement); DocumentFactory creates the output document for a stream (e.g.
+    s => new PdfDocumentGenerator { TargetStream = s }): with it the preview measures texts like the output, and the PDF
+    button renders the report into a file. Without both, the preview measures approximately and there is no PDF button.
 *@
 
 <CascadingValue Value="this" IsFixed="true">
@@ -27,6 +34,20 @@
             <MudTooltip Text="Redo (Ctrl+Y)">
                 <MudIconButton Icon="@Icons.Material.Filled.Redo" Size="Size.Small" Disabled="@(!Model.CanRedo)" OnClick="Redo" />
             </MudTooltip>
+            <MudDivider Vertical="true" FlexItem="true" Class="mx-2" />
+            <MudButton StartIcon="@Icons.Material.Filled.DesignServices" Size="Size.Small"
+                       Variant="@(previewMode ? Variant.Text : Variant.Filled)" Color="MudBlazor.Color.Primary" DropShadow="false"
+                       OnClick="@(() => SetPreviewMode(false))">Design</MudButton>
+            <MudButton StartIcon="@Icons.Material.Filled.Preview" Size="Size.Small" Class="ml-1"
+                       Variant="@(previewMode ? Variant.Filled : Variant.Text)" Color="MudBlazor.Color.Primary" DropShadow="false"
+                       OnClick="@(() => SetPreviewMode(true))">Preview</MudButton>
+            @if (previewMode && DocumentFactory != null)
+            {
+                <MudTooltip Text="Render the report with the sample data and download it">
+                    <MudButton StartIcon="@Icons.Material.Filled.PictureAsPdf" Size="Size.Small" Variant="Variant.Text" Class="ml-1"
+                               Disabled="rendering" OnClick="DownloadDocument">PDF</MudButton>
+                </MudTooltip>
+            }
             <MudDivider Vertical="true" FlexItem="true" Class="mx-2" />
             <MudTooltip Text="Report settings: page size, margins, mode, layers">
                 <MudButton StartIcon="@Icons.Material.Filled.Tune" Size="Size.Small" Variant="Variant.Text"
@@ -54,15 +75,22 @@
             </label>
         </MudToolBar>
         <div class="itv-rd-main" style="@($"height:{Height}")">
-            <div class="itv-rd-outline">
-                @foreach (var slot in DesignReflection.SlotsOf(Model.Report).Where(n => n.Kind == SlotKind.Flow))
-                {
-                    <FlowSlotView Slot="slot" Version="version" />
-                }
-            </div>
-            <div class="itv-rd-properties">
-                <PropertyPanel Target="Model.Selected" Version="version" />
-            </div>
+            @if (previewMode)
+            {
+                <ReportPreviewView Version="version" ReportVersion="reportVersion" />
+            }
+            else
+            {
+                <div class="itv-rd-outline">
+                    @foreach (var slot in DesignReflection.SlotsOf(Model.Report).Where(n => n.Kind == SlotKind.Flow))
+                    {
+                        <FlowSlotView Slot="slot" Version="version" />
+                    }
+                </div>
+                <div class="itv-rd-properties">
+                    <PropertyPanel Target="Model.Selected" Version="version" />
+                </div>
+            }
         </div>
     </div>
 </CascadingValue>
@@ -77,6 +105,9 @@
     private ReportElementRegistry? usedRegistry;
     private string? lastMarkup;
     private int version;
+    private int reportVersion;
+    private bool previewMode;
+    private bool rendering;
 
     /// <summary>The markup to edit. A changed value (other than the one this designer reported) is loaded</summary>
     [Parameter] public string? Markup { get; set; }
@@ -95,6 +126,18 @@
 
     /// <summary>The grid elements snap to, in mm (Alt while dragging: no snapping)</summary>
     [Parameter] public float Grid { get; set; } = 1F;
+
+    /// <summary>
+    /// Creates the execution context of the preview and the PDF (services, plugin factory, culture, parameters, text
+    /// measurement); null for an empty one. Called for every run
+    /// </summary>
+    [Parameter] public Func<ReportExecutionContext>? PreviewContext { get; set; }
+
+    /// <summary>
+    /// Creates the output document writing into the given stream, e.g. <c>s => new PdfDocumentGenerator { TargetStream = s }</c>.
+    /// Used to measure the texts of the preview and for the PDF button; null: approximate measurement, no PDF
+    /// </summary>
+    [Parameter] public Func<Stream, ITVComponents.SimpleReporting.IDocument>? DocumentFactory { get; set; }
 
     /// <summary>Gets the design model (report, selection, changes)</summary>
     public ReportDesignModel Model => model ??= CreateModel(null);
@@ -215,6 +258,7 @@
     private void OnModelChanged()
     {
         version++;
+        reportVersion++;
         var markup = Model.GetMarkup();
         if (markup != lastMarkup)
         {
@@ -243,6 +287,64 @@
     {
         Zoom = Math.Clamp(zoom, 1F, 12F);
         version++;
+    }
+
+    private void SetPreviewMode(bool preview)
+    {
+        previewMode = preview;
+        version++;
+    }
+
+    private async Task DownloadDocument()
+    {
+        if (DocumentFactory == null || module == null)
+        {
+            Snackbar.Add("The document output is not available.", Severity.Warning);
+            return;
+        }
+
+        rendering = true;
+        try
+        {
+            byte[] bytes;
+            using (var stream = new MemoryStream())
+            {
+                var report = ReportMarkup.Read(Model.GetMarkup(), Model.Registry);
+                var context = PreviewContext?.Invoke() ?? new ReportExecutionContext();
+                ReportPreview.ApplySampleData(report, context);
+                using (var document = DocumentFactory(stream))
+                {
+                    var layout = await SimpleReportingOutput.RenderAsync(report, context, document);
+                    document.Flush();
+                    if (layout.Warnings.Count != 0)
+                    {
+                        Snackbar.Add($"{layout.Warnings.Count} layout warning(s), see the preview.", Severity.Warning);
+                    }
+                }
+
+                bytes = stream.ToArray();
+            }
+
+            await module.InvokeVoidAsync("downloadBytes", Path.ChangeExtension(FileName, ".pdf"), "application/pdf", bytes);
+        }
+        catch (ReportExecutionException ex)
+        {
+            LogEnvironment.LogDebugEvent($"Report designer: the document could not be rendered: {ex.OutlineException()}", LogSeverity.Warning);
+            Snackbar.Add($"The report could not be rendered: {ex.Message}", Severity.Warning);
+        }
+        catch (JSDisconnectedException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: circuit ended during the document download: {ex.Message}", LogSeverity.Report);
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: rendering the document failed: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add($"Rendering the document failed: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            rendering = false;
+        }
     }
 
     private void Undo() => Model.Undo();
@@ -352,6 +454,11 @@
     [JSInvokable]
     public void OnDeleteKey()
     {
+        if (previewMode)
+        {
+            return;
+        }
+
         var selected = Model.Selected;
         if (selected != null && !ReferenceEquals(selected, Model.Report) && Model.SlotOf(selected) != null)
         {
@@ -362,7 +469,7 @@
     [JSInvokable]
     public void OnNudge(float dx, float dy)
     {
-        if (Model.Selected is IPositionedElement element)
+        if (!previewMode && Model.Selected is IPositionedElement element)
         {
             Model.SetBounds(element, Round(element.X + dx), Round(element.Y + dy), element.Width, element.Height);
         }

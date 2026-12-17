@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Text.Json;
 
 namespace ITVComponents.Reporting.Model
 {
@@ -48,6 +49,13 @@ namespace ITVComponents.Reporting.Model
         /// Gets or sets the flow of the report body
         /// </summary>
         public List<IFlowElement> Body { get; set; } = new();
+
+        /// <summary>
+        /// Gets or sets data for the preview in the designer: a JSON object whose properties become report parameters.
+        /// Ignored when the report is executed for real
+        /// </summary>
+        [Browsable(false)]
+        public JsonElement? SampleData { get; set; }
     }
 
     /// <summary>
