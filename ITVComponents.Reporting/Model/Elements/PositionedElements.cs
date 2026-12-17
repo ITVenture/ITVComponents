@@ -63,8 +63,14 @@ namespace ITVComponents.Reporting.Model.Elements
         /// <summary>Gets or sets the vertical alignment</summary>
         public VerticalTextAlignment VerticalAlignment { get; set; }
 
-        /// <summary>Gets or sets the line height in mm, 0 for the one of the font</summary>
+        /// <summary>Gets or sets the distance of the lines in mm; 0 for <see cref="LineSpacing"/> or the one of the font</summary>
         public float LineHeight { get; set; }
+
+        /// <summary>
+        /// Gets or sets the distance of the lines as a multiple of the font size (1.0: as far apart as the font is large),
+        /// so it follows a change of the font size; null for the line height of the font. <see cref="LineHeight"/> wins when set
+        /// </summary>
+        public float? LineSpacing { get; set; }
 
         /// <summary>Gets or sets whether the element grows when the text needs more space</summary>
         public bool CanGrow { get; set; } = true;
@@ -91,7 +97,7 @@ namespace ITVComponents.Reporting.Model.Elements
             var font = Font ?? new FontSpec();
             var measurer = context.Execution.TextMeasurer
                            ?? throw new ReportExecutionException("The execution context has no text measurement.");
-            float step = measurer.LineStep(font, LineHeight);
+            float step = measurer.LineStep(font, LineHeight, LineSpacing);
             var lines = text.Length == 0 ? new List<string>() : measurer.WrapLines(text, font, Width);
             float needed = lines.Count * step;
             float height = Height;

@@ -30,11 +30,23 @@ namespace ITVComponents.Reporting.Layout
         }
 
         /// <summary>
-        /// Gets the distance of the lines: the given line height, or the one of the font
+        /// Gets the distance of the lines: the given line height, else the font size times the line spacing, else the line
+        /// height of the font
         /// </summary>
-        public static float LineStep(this ITextMeasurer measurer, FontSpec font, float lineHeight)
+        /// <param name="measurer">the measurement</param>
+        /// <param name="font">the font</param>
+        /// <param name="lineHeight">a fixed distance in mm, 0 for none</param>
+        /// <param name="lineSpacing">a multiple of the font size, null (or not above 0) for none</param>
+        public static float LineStep(this ITextMeasurer measurer, FontSpec font, float lineHeight, float? lineSpacing = null)
         {
-            return lineHeight > 0 ? lineHeight : measurer.LineHeight(font);
+            if (lineHeight > 0)
+            {
+                return lineHeight;
+            }
+
+            return lineSpacing is > 0
+                ? font.Size * PointToMm * lineSpacing.Value
+                : measurer.LineHeight(font);
         }
     }
 

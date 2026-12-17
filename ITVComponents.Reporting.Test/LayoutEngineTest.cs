@@ -74,6 +74,32 @@ namespace ITVComponents.Reporting.Test
             Assert.AreEqual(HorizontalTextAlignment.Right, second.HorizontalAlignment);
         }
 
+        /// <summary>
+        /// The line spacing is a multiple of the font size: it follows the font; a fixed line height wins over it
+        /// </summary>
+        [TestMethod]
+        public async Task LineSpacingFollowsTheFontSize()
+        {
+            var spaced = Build.Text("one\ntwo", 0, 0, 40, 4);
+            spaced.LineSpacing = 1.5F;
+            var large = Build.Text("one\ntwo", 0, 20, 40, 4);
+            large.LineSpacing = 1.5F;
+            large.Font.Size = 20;
+            var fixedHeight = Build.Text("one\ntwo", 50, 0, 30, 4);
+            fixedHeight.LineSpacing = 1.5F;
+            fixedHeight.LineHeight = 3;
+
+            var page = (await Layout(Build.Report(Build.Band(40, spaced, large, fixedHeight)))).Pages.Single();
+
+            var texts = page.Texts().OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
+            float point = TextMeasurement.PointToMm;
+            Assert.AreEqual(10 * point * 1.5, texts[0].LineHeight, 0.001, "1.5 x 10 pt");
+            Assert.AreEqual(2 * 10 * point * 1.5, texts[0].Height, 0.001, "the box grows with the spacing");
+            Assert.AreEqual(3, texts[1].LineHeight, 0.001, "the fixed line height wins");
+            Assert.AreEqual(20 * point * 1.5, texts[2].LineHeight, 0.001, "follows the font size");
+            Assert.AreEqual(texts[0].Lines[0].Baseline + 10 * point * 1.5, texts[0].Lines[1].Baseline, 0.001);
+        }
+
         private static void AssertBaselines(float[] expected, TextPrimitive text)
         {
             Assert.AreEqual(expected.Length, text.Lines.Count);

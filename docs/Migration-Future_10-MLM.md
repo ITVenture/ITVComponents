@@ -12319,7 +12319,8 @@ lässt es sich speichern und ohne den Bericht in beliebig viele Ausgaben zeichne
 
 **Verhaltensänderung:** Bisher zeichnete SimpleReporting die Zeilen im Abstand der Schriftgrösse, gemessen wurde aber mit
 dem Zeilenabstand der Schrift. Jetzt gilt beides der Zeilenabstand der Schrift: mehrzeilige Texte stehen etwas weiter
-auseinander und füllen ihren Kasten genau. Engere Zeilen: `LineHeight` (mm) am Text-Element setzen.
+auseinander und füllen ihren Kasten genau. Engere Zeilen: `LineSpacing` am Text-Element (Faktor auf die
+Schriftgrösse, `1.0` = alter Abstand; wächst mit der Schrift) oder `LineHeight` (feste mm, gewinnt vor `LineSpacing`).
 
 ### 163.2 Speicherbares Format
 
@@ -12335,7 +12336,7 @@ voraus, dass die Layer eingetragen sind.
 
 ### 163.4 Tests
 
-`ITVComponents.Reporting.Test`: 55/55 (neu `LayoutMarkupTest`, Zeilen im Layout, ein Layout in zwei PDFs).
+`ITVComponents.Reporting.Test`: 56/56 (neu `LayoutMarkupTest`, Zeilen im Layout, `LineSpacing`, ein Layout in zwei PDFs).
 
 ### 163.5 Was zu tun ist
 
