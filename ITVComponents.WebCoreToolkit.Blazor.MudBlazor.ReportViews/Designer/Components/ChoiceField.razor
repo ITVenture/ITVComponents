@@ -1,0 +1,136 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportViews.Designer.Components
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@using ITVComponents.Reporting.Execution
+@using Microsoft.Extensions.DependencyInjection
+@inject ISnackbar Snackbar
+
+@*
+    A text property marked [ReportChoices]: offers the values of its provider (created with the design services of the
+    designer) and lets the provider apply the chosen one, e.g. fill in the arguments of a stored query as well.
+    The values are loaded once, when the list is opened first.
+*@
+
+<MudAutocomplete T="string" Label="@Property.Name" Value="@Value" ValueChanged="Choose" SearchFunc="Search"
+                 Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="itv-rd-field"
+                 Clearable="true" ResetValueOnEmptyText="false" CoerceText="false"
+                 CoerceValue="@(Property.Choices?.AllowFreeText ?? true)" MaxItems="null"
+                 ShowProgressIndicator="true">
+    <ItemTemplate Context="value">
+        @{ var choice = Find(value); }
+        <div>
+            <div>@(choice?.Label ?? value)</div>
+            @if (!string.IsNullOrWhiteSpace(choice?.Description))
+            {
+                <div class="mud-text-secondary" style="font-size:0.75rem">@choice.Description</div>
+            }
+        </div>
+    </ItemTemplate>
+</MudAutocomplete>
+
+@code {
+    [CascadingParameter] public ReportDesigner Designer { get; set; } = default!;
+
+    /// <summary>The object whose property is edited</summary>
+    [Parameter, EditorRequired] public object Target { get; set; } = default!;
+
+    /// <summary>The property; it carries <see cref="ReportChoicesAttribute"/></summary>
+    [Parameter, EditorRequired] public DesignProperty Property { get; set; } = default!;
+
+    /// <summary>The value now</summary>
+    [Parameter] public string? Value { get; set; }
+
+    private ReportChoiceProvider? provider;
+    private IReadOnlyList<ReportChoice>? choices;
+
+    private ReportChoice? Find(string? value) => choices?.FirstOrDefault(n => n.Value == value);
+
+    private ReportChoiceContext CreateContext(CancellationToken cancellation = default)
+    {
+        return new ReportChoiceContext(Designer.Model, Target, Property.Property, Designer.DesignServices, cancellation);
+    }
+
+    private ReportChoiceProvider? GetProvider()
+    {
+        if (provider != null)
+        {
+            return provider;
+        }
+
+        var type = Property.Choices!.ProviderType;
+        if (!typeof(ReportChoiceProvider).IsAssignableFrom(type))
+        {
+            LogEnvironment.LogEvent($"Report designer: {type.FullName} on {Property.Property.DeclaringType?.Name}.{Property.Property.Name} is no {nameof(ReportChoiceProvider)}.", LogSeverity.Error);
+            Snackbar.Add($"The values of {Property.Name} cannot be offered (wrong provider type).", Severity.Error);
+            return null;
+        }
+
+        try
+        {
+            provider = (ReportChoiceProvider)ActivatorUtilities.CreateInstance(Designer.DesignServices, type);
+        }
+        catch (InvalidOperationException ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: the provider {type.FullName} could not be created: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add($"The values of {Property.Name} cannot be offered: {ex.Message}", Severity.Error);
+        }
+
+        return provider;
+    }
+
+    private async Task<IEnumerable<string>> Search(string? text, CancellationToken cancellation)
+    {
+        if (choices == null && GetProvider() is { } source)
+        {
+            try
+            {
+                choices = await source.GetChoicesAsync(CreateContext(cancellation));
+            }
+            catch (OperationCanceledException)
+            {
+                return Array.Empty<string>();
+            }
+            catch (Exception ex)
+            {
+                LogEnvironment.LogEvent($"Report designer: the values of {Property.Property.Name} could not be loaded: {ex.OutlineException()}", LogSeverity.Error);
+                Snackbar.Add($"The values of {Property.Name} could not be loaded: {ex.Message}", Severity.Error);
+                return Array.Empty<string>();
+            }
+        }
+
+        var all = choices ?? Array.Empty<ReportChoice>();
+        // opening the list with the current value shows all values, not just that one
+        if (string.IsNullOrWhiteSpace(text) || text == Value)
+        {
+            return all.Select(n => n.Value);
+        }
+
+        return all.Where(n => Contains(n.Value, text) || Contains(n.Label, text) || Contains(n.Description, text)).Select(n => n.Value);
+    }
+
+    private static bool Contains(string? value, string text) => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true;
+
+    private async Task Choose(string? value)
+    {
+        value = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (value == Value || GetProvider() is not { } source)
+        {
+            return;
+        }
+
+        try
+        {
+            await source.ChooseAsync(CreateContext(), value);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ReportMarkupException or ReportExecutionException)
+        {
+            LogEnvironment.LogDebugEvent($"Report designer: setting {Property.Property.Name} to '{value}' failed: {ex.OutlineException()}", LogSeverity.Warning);
+            Snackbar.Add($"Setting {Property.Name} failed: {ex.Message}", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: setting {Property.Property.Name} to '{value}' failed: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add($"Setting {Property.Name} failed: {ex.Message}", Severity.Error);
+        }
+    }
+}

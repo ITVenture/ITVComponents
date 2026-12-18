@@ -14,6 +14,13 @@ else
     <div class="itv-rd-props-head">
         <MudText Typo="Typo.subtitle1">@(ReferenceEquals(Target, Designer.Model.Report) ? "Report" : Designer.KindName(Target))</MudText>
         <span class="itv-rd-spacer"></span>
+        @if (Target is DataSourceElement source)
+        {
+            <MudTooltip Text="Run the data source and store its data as sample data (for the completion and the preview)">
+                <MudIconButton Icon="@Icons.Material.Filled.CloudDownload" Size="Size.Small" Disabled="loadingSample"
+                               OnClick="@(() => LoadSample(source))" />
+            </MudTooltip>
+        }
         @if (Designer.Model.SlotOf(Target) != null)
         {
             @if (Target is IDocumentElement element)
@@ -36,4 +43,19 @@ else
 
     /// <summary>Changes with every change of the report, so the view renders again</summary>
     [Parameter] public int Version { get; set; }
+
+    private bool loadingSample;
+
+    private async Task LoadSample(DataSourceElement source)
+    {
+        loadingSample = true;
+        try
+        {
+            await Designer.LoadSampleAsync(source);
+        }
+        finally
+        {
+            loadingSample = false;
+        }
+    }
 }

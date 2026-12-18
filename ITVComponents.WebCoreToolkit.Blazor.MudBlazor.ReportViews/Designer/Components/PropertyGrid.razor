@@ -8,7 +8,8 @@
 
 @*
     Edits the public properties of an object, found by reflection (DesignReflection): texts, numbers, switches, enums,
-    embedded images, nested objects (font, margins) and lists of plain objects (layers). Elements of extensions are
+    embedded images, nested objects (font, margins) and lists of plain objects (layers); a text marked [ReportChoices]
+    offers the values of its provider (ChoiceField). Elements of extensions are
     edited the same way; a property marked [Browsable(false)] is left out.
     Every value goes through the design model, so it can be undone. Texts are taken when the field is left.
 *@
@@ -20,6 +21,9 @@
         var value = p.Property.GetValue(Target);
         switch (p.Editor)
         {
+            case PropertyEditorKind.Text when p.Choices != null:
+                <ChoiceField Target="Target" Property="p" Value="@((string?)value)" />
+                break;
             case PropertyEditorKind.Text when p.ExpressionKind is { } expressionKind:
                 <ExpressionEditor Label="@p.Name" Value="@((string?)value)" ValueChanged="@(v => SetText(p, v))"
                                   Kind="expressionKind" Target="Target" Version="Version" />

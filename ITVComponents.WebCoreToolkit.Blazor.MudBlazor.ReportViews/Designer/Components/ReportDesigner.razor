@@ -7,6 +7,7 @@
 @using ITVComponents.Reporting.Output
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
+@inject IServiceProvider InjectedServices
 @implements IAsyncDisposable
 
 @*
@@ -26,6 +27,11 @@
     (services, plugin factory, text measurement); DocumentFactory creates the output document for a stream (e.g.
     s => new PdfDocumentGenerator { TargetStream = s }): with it the preview measures texts like the output, and the PDF
     button renders the report into a file. Without both, the preview measures approximately and there is no PDF button.
+    Without PreviewContext the execution context gets the services of the designer (Services, otherwise those of the
+    circuit), so data sources of extensions can run in the preview.
+
+    Design services: properties marked [ReportChoices] get their values from a provider created with these services, and
+    the properties of a data source offer "Load sample", which runs it and stores its data in the sample data.
 *@
 
 <CascadingValue Value="this" IsFixed="true">
@@ -147,6 +153,50 @@
     /// members and check against them. The sample data of the report adds its own
     /// </summary>
     [Parameter] public IReadOnlyDictionary<string, Type>? ParameterTypes { get; set; }
+
+    /// <summary>
+    /// The services for choice providers and data sources in the designer; null for the services of the circuit
+    /// </summary>
+    [Parameter] public IServiceProvider? Services { get; set; }
+
+    /// <summary>Gets the services the designer works with (<see cref="Services"/> or those of the circuit)</summary>
+    public IServiceProvider DesignServices => Services ?? InjectedServices;
+
+    /// <summary>
+    /// Creates the execution context of preview, PDF and sample loading: <see cref="PreviewContext"/>, otherwise one with
+    /// <see cref="DesignServices"/>
+    /// </summary>
+    public ReportExecutionContext CreateExecutionContext() => PreviewContext?.Invoke() ?? new ReportExecutionContext(DesignServices);
+
+    /// <summary>
+    /// Runs a data source with the sample data as parameters and stores its data as sample data under its variable name
+    /// (can be undone)
+    /// </summary>
+    public async Task LoadSampleAsync(DataSourceElement source)
+    {
+        if (string.IsNullOrWhiteSpace(source.VariableName))
+        {
+            Snackbar.Add("The data source needs a variable name first.", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            var data = await ReportPreview.LoadSampleAsync(Model.Report, source, CreateExecutionContext());
+            Change(() => Model.SetSampleData(source.VariableName, data), "Setting the sample data");
+            Snackbar.Add($"Sample data '{source.VariableName.Trim()}' loaded.", Severity.Success);
+        }
+        catch (ReportExecutionException ex)
+        {
+            LogEnvironment.LogDebugEvent($"Report designer: the sample of a data source could not be loaded: {ex.OutlineException()}", LogSeverity.Warning);
+            Snackbar.Add($"The sample could not be loaded: {ex.Message}", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Report designer: loading the sample of a data source failed: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add($"Loading the sample failed: {ex.Message}", Severity.Error);
+        }
+    }
 
     /// <summary>
     /// Gets the variables visible at an element of the report (for completion and checks)
@@ -324,7 +374,7 @@
             using (var stream = new MemoryStream())
             {
                 var report = ReportMarkup.Read(Model.GetMarkup(), Model.Registry);
-                var context = PreviewContext?.Invoke() ?? new ReportExecutionContext();
+                var context = CreateExecutionContext();
                 ReportPreview.ApplySampleData(report, context);
                 using (var document = DocumentFactory(stream))
                 {

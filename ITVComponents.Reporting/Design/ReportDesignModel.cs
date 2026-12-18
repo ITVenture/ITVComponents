@@ -331,6 +331,44 @@ namespace ITVComponents.Reporting.Design
         }
 
         /// <summary>
+        /// Runs several changes as one step: they are undone together. Inside, change the objects directly (not through
+        /// the other methods of the model). When the changes fail, the report is restored and the exception passed on
+        /// </summary>
+        public void Batch(Action change)
+        {
+            if (change == null)
+            {
+                throw new ArgumentNullException(nameof(change));
+            }
+
+            KeepForUndo();
+            try
+            {
+                change();
+            }
+            catch
+            {
+                // restore what was kept; the selection is lost because the objects are created anew
+                var kept = undo[^1];
+                undo.RemoveAt(undo.Count - 1);
+                Replace(ReportMarkup.Read(kept, Registry));
+                throw;
+            }
+
+            OnChanged();
+        }
+
+        /// <summary>
+        /// Sets one entry of the sample data (the variable of that name in the preview and in the completion)
+        /// </summary>
+        /// <param name="name">the name of the entry</param>
+        /// <param name="value">the value; null removes the entry</param>
+        public void SetSampleData(string name, JsonElement? value)
+        {
+            Batch(() => Report.SampleData = ReportPreview.WithSampleValue(Report.SampleData, name, value));
+        }
+
+        /// <summary>
         /// Undoes the last change
         /// </summary>
         public void Undo()

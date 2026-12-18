@@ -136,6 +136,11 @@ namespace ITVComponents.Reporting.Design
         /// otherwise null
         /// </summary>
         public ReportExpressionKind? ExpressionKind => Property.GetCustomAttribute<ReportExpressionAttribute>(true)?.Kind;
+
+        /// <summary>
+        /// Gets where the values of a text come from (<see cref="ReportChoicesAttribute"/>), otherwise null
+        /// </summary>
+        public ReportChoicesAttribute Choices => Property.GetCustomAttribute<ReportChoicesAttribute>(true);
     }
 
     /// <summary>

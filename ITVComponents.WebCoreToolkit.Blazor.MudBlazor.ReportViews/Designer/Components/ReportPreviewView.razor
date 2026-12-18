@@ -178,7 +178,7 @@
         {
             // an independent copy: data sources of extensions run on it, not on the edited report
             var report = ReportMarkup.Read(Designer.Model.GetMarkup(), Designer.Model.Registry);
-            var context = Designer.PreviewContext?.Invoke() ?? new ReportExecutionContext();
+            var context = Designer.CreateExecutionContext();
             if (context.TextMeasurer == null && Designer.DocumentFactory != null)
             {
                 context.TextMeasurer = new DocumentTextMeasurer(MeasuringDocument());

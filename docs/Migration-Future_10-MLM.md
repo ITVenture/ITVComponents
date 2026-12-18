@@ -12428,3 +12428,46 @@ Migrationen: `ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.SqlServ
 referenziert das passende Paket und setzt beim Provider `MigrationsAssembly(...)` auf dessen Assembly, etwa
 `UseNpgsql(cs, o => o.MigrationsAssembly("ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.PostgreSql"))`;
 angewendet wird wie gewohnt per `Database.Migrate()` oder Migrations-Bundle.
+
+## 166. Report-Designer: Auswahlwerte vom Host, Datenquellen als Beispiel laden — **additiv; kleine Verhaltensänderung der Vorschau ohne PreviewContext**
+
+### 166.1 Auswahlwerte (`[ReportChoices]`)
+
+Eine Text-Eigenschaft eines Elements kann ihre Werte vom Host beziehen: `[ReportChoices(typeof(MyProvider))]` mit
+`MyProvider : ReportChoiceProvider` (`ITVComponents.Reporting.Design`). Der Designer erzeugt den Provider mit
+`ActivatorUtilities` aus seinen Design-Services (Konstruktor-Injektion), zeigt `GetChoicesAsync` als Auswahlliste (Text,
+Beschreibung, Suche über beides) und ruft beim Wählen `ChooseAsync`. Die Vorgabe setzt nur die Eigenschaft; ein Provider
+kann mehr ändern, dann in `ReportDesignModel.Batch(...)`, damit es ein einziger Undo-Schritt bleibt. `AllowFreeText`
+(Vorgabe true) erlaubt Werte ausserhalb der Liste.
+
+Neu im Kern: `ReportDesignModel.Batch` (mehrere Änderungen = ein Schritt; bei Fehler wird der Report wiederhergestellt und
+die Exception weitergegeben), `ReportDesignModel.SetSampleData(name, value)`, `ReportPreview.WithSampleValue`/`HasSampleValue`.
+
+### 166.2 Gespeicherte Queries im Designer
+
+`StoredQuerySource.QueryName` trägt `[ReportChoices(typeof(StoredQueryChoices))]`: angeboten werden die Queries, die der
+aktuelle Benutzer ausführen darf (Mandantenbaum, Feature, Recht wie in §165). Beim Wählen:
+- Argumente in der Reihenfolge der Parameter; Ausdrücke von Argumenten gleichen Namens bleiben, andere fallen weg.
+- Ohne Variablennamen wird er aus dem Query-Namen gebildet (`Open invoices` -> `OpenInvoices`).
+- `SampleResult` der Query (JSON) wird unter dem Variablennamen in die Beispieldaten übernommen, wenn dort noch nichts
+  steht; ungültiges JSON wird mit Warnung im Log übergangen.
+- Ein unbekannter oder nicht freigegebener Name setzt nur den Namen.
+
+### 166.3 „Beispiel laden“
+
+Bei jeder Datenquelle (`DataSourceElement`, auch von Erweiterungen) hat das Eigenschaften-Panel einen Knopf, der die Quelle
+mit den Beispieldaten als Parametern ausführt (`ReportPreview.LoadSampleAsync`) und ihr Ergebnis unter dem Variablennamen
+in die Beispieldaten schreibt (Undo möglich). `SampleJson` kürzt dabei Listen (20 Einträge), Verschachtelung (4 Ebenen),
+bricht Zyklen ab und lässt Eigenschaften weg, deren Getter scheitert (z.B. Lazy-Navigation nach Ende des Kontexts); Datum
+wird ISO-Text und in der Vorschau wieder Datum. Argumente, die auf Schleifen oder andere Datenquellen verweisen, lassen
+sich dort nicht auswerten -> Meldung.
+
+### 166.4 Verhaltensänderung / was zu tun ist
+
+`ReportDesigner` hat den neuen Parameter `Services` (Vorgabe: die Services des Circuits). **Ohne `PreviewContext`**
+bekommen Vorschau und PDF jetzt einen Ausführungskontext **mit** diesen Services statt einem leeren; Datenquellen von
+Erweiterungen (z.B. `StoredQuerySource`) laufen damit in der Vorschau tatsächlich. Wer das nicht will, gibt
+`PreviewContext` explizit vor. Für die Query-Auswahl muss `AddReportQueries()` im selben Scope wie der Designer verfügbar
+sein (Blazor: Circuit-Scope).
+
+Tests: `ITVComponents.Reporting.Test/DesignSampleTest.cs`, `ReportQueries.Test/StoredQueryChoicesTest.cs`.

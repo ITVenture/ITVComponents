@@ -335,6 +335,11 @@ namespace ITVComponents.Reporting.Model.Elements
         protected abstract Task<object> LoadAsync(FlowContext context);
 
         /// <summary>
+        /// Loads the data without setting the variable (sample data in the designer, <see cref="Design.ReportPreview.LoadSampleAsync"/>)
+        /// </summary>
+        internal Task<object> LoadForDesignAsync(FlowContext context) => LoadAsync(context);
+
+        /// <summary>
         /// Gets the type of the data this source loads, for completion and checks in the designer; null when unknown (then
         /// the sample data of the same name is used, if there is one)
         /// </summary>

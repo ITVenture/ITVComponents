@@ -15,7 +15,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Reporting
         /// <summary>The kind the element is written with</summary>
         public const string Kind = "storedQuery";
 
-        /// <summary>Gets or sets the name of the report query</summary>
+        /// <summary>Gets or sets the name of the report query; the designer offers the available ones (<see cref="StoredQueryChoices"/>)</summary>
+        [ReportChoices(typeof(StoredQueryChoices))]
         public string? QueryName { get; set; }
 
         /// <summary>Gets or sets the arguments of the query</summary>

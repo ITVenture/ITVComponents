@@ -216,12 +216,13 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Test
         public async Task<string[]> AvailableAsync() => (await Catalog.GetAvailableAsync()).Select(n => n.Name).ToArray();
 
         public async Task AddQueryAsync(string name, (int Tenant, bool Inheritable) assignTo, string text = "db.Customers.ToList()", string? feature = null, string? permission = null,
-            ReportQueryParameter[]? parameters = null)
+            ReportQueryParameter[]? parameters = null, string? sample = null, string? description = null)
         {
             await using var db = await services.GetRequiredService<IDbContextFactory<ReportQueryContext>>().CreateDbContextAsync();
             var query = new ReportQuery
             {
                 Name = name, DataSource = "Shop", QueryText = text, AutoReturn = true, RequiredFeature = feature, RequiredPermission = permission,
+                SampleResult = sample, Description = description,
                 Assignments = { new ReportQueryAssignment { TenantId = assignTo.Tenant, Inheritable = assignTo.Inheritable } }
             };
             query.Parameters.AddRange(parameters ?? Array.Empty<ReportQueryParameter>());
