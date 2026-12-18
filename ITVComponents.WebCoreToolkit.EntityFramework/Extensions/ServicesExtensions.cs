@@ -57,45 +57,59 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Extensions
                 if (services.VerifyUserPermissions(new[] { queryObject.Permission }))
                 {
                     var options = services.GetService<IOptions<DiagnosticsSourceOptions>>().Value;
-                    Func<IServiceProvider, string, string, object> factory = null;
-                    var connection = queryObject.DbContext;
-                    if (options.Factories.ContainsKey(connection))
-                    {
-                        factory = options.Factories[connection];
-                    }
-                    else if (options.Factories.ContainsKey("*"))
-                    {
-                        factory = options.Factories["*"];
-                    }
-
-                    if (factory != null)
-                    {
-                        var retVal = factory(services, connection, area);
-                        IDisposable owner = null;
-                        if (retVal is IScopedDataSource scoped)
-                        {
-                            owner = scoped.Scope;
-                            retVal = scoped.Source;
-                        }
-
-                        if (retVal is DbContext dbc)
-                        {
-                            return new WrappedDbContext(dbc, services, owner);
-                        }
-                        else if (retVal is DynamicDataAdapter dynda)
-                        {
-                            return new WrappedDynamicDataAdapter(dynda, owner);
-                        }
-                        else
-                        {
-                            owner?.Dispose();
-                            throw new InvalidOperationException("Unexpected returned value");
-                        }
-                    }
+                    return services.WrapDataSource(options, queryObject.DbContext, area);
                 }
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Resolves a data source (a DbContext or a DynamicDataAdapter) through the factories of the given options and wraps
+        /// it for running queries. The factory registered for the key wins, otherwise the one registered for "*"
+        /// </summary>
+        /// <param name="services">the services for the current request</param>
+        /// <param name="options">the options that hold the factories</param>
+        /// <param name="sourceKey">the key of the data source (the friendly name of the context or connection)</param>
+        /// <param name="area">the area for which to resolve the source</param>
+        /// <returns>the wrapped source (dispose it after use), or null when no factory is registered for the key</returns>
+        public static IWrappedDataSource WrapDataSource(this IServiceProvider services, ContextResolveOptions options, string sourceKey, string area)
+        {
+            Func<IServiceProvider, string, string, object> factory = null;
+            if (sourceKey != null && options.Factories.TryGetValue(sourceKey, out var keyed))
+            {
+                factory = keyed;
+            }
+            else if (options.Factories.TryGetValue("*", out var any))
+            {
+                factory = any;
+            }
+
+            if (factory == null)
+            {
+                return null;
+            }
+
+            var retVal = factory(services, sourceKey, area);
+            IDisposable owner = null;
+            if (retVal is IScopedDataSource scoped)
+            {
+                owner = scoped.Scope;
+                retVal = scoped.Source;
+            }
+
+            if (retVal is DbContext dbc)
+            {
+                return new WrappedDbContext(dbc, services, owner);
+            }
+
+            if (retVal is DynamicDataAdapter dynda)
+            {
+                return new WrappedDynamicDataAdapter(dynda, owner);
+            }
+
+            owner?.Dispose();
+            throw new InvalidOperationException($"The factory for the data source '{sourceKey}' returned {retVal?.GetType().FullName ?? "null"}, expected a DbContext or a DynamicDataAdapter.");
         }
 
         /// <summary>

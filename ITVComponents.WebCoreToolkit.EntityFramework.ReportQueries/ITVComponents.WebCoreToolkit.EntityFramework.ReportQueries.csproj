@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <Version>5.0.0-PRE309</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RepositoryUrl>https://github.com/ITVenture/ITVComponents</RepositoryUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Test" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Deliberately no reference to EntityFramework.TenantSecurity: tenant, tree, permissions and features come through the
+         abstractions of the base toolkit (IPermissionScope, ITenantHierarchy, VerifyUserPermissions, VerifyActivatedFeatures),
+         wrapped in IReportQueryAccess. The reporting core stays free of the toolkit; this module brings the data source element. -->
+    <ProjectReference Include="..\ITVComponents.Reporting\ITVComponents.Reporting.csproj" />
+    <ProjectReference Include="..\ITVComponents.WebCoreToolkit.EntityFramework\ITVComponents.WebCoreToolkit.EntityFramework.csproj" />
+    <ProjectReference Include="..\ITVComponents.WebCoreToolkit\ITVComponents.WebCoreToolkit.csproj" />
+  </ItemGroup>
+</Project>

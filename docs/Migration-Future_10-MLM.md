@@ -12379,3 +12379,46 @@ im Debug-Log). Ein Ausdruck ist einzeilig; übernommen wird beim Verlassen des F
 ### 164.5 Was zu tun ist
 
 Hosts mit dem Designer: `AddReportViews()` aufrufen oder das WebPart laden; wo bekannt, `ParameterTypes` übergeben.
+
+## 165. Neues Paket ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries: gespeicherte Queries als Datenquelle — **additiv; neues Schema (eigener Kontext)**
+
+Gespeicherte, parametrisierte Queries, die der System-Admin pflegt und Mandanten zuweist. Im Report wählt man sie über das
+Element `StoredQuerySource` (Kind `storedQuery`) und bindet die Argumente an Ausdrücke; ändern lassen sie sich dort nicht.
+Bewusst getrennt von den Diagnose-Queries und ohne Abhängigkeit vom SecurityContext.
+
+### 165.1 Modell
+
+`ReportQueryContext` mit `ReportQuery` (Name eindeutig, `DataSource`, `QueryText`, `AutoReturn`, optional
+`RequiredPermission`, `RequiredFeature`, `SampleResult`), `ReportQueryParameter` (Typ wie `QueryParameterTypes`,
+`SortOrder`) und `ReportQueryAssignment` (`TenantId` als Id, `Inheritable`, Vorgabe true). Das Schema steht in
+`modelBuilder.ConfigureReportQueries()` (läuft auch zur Design-Time). Migrationen folgen in eigenen Provider-Projekten.
+
+### 165.2 Wer was sieht
+
+`IReportQueryCatalog` (`GetAvailableAsync`, `GetAsync`, `ExecuteAsync`): sichtbar ist eine Query, wenn sie dem aktuellen
+Mandanten zugewiesen ist oder einem Vorfahren mit `Inheritable`, **und** der aktuelle Mandant das Feature hat (falls
+verlangt; Feature-Aktivierungen erben nicht, also prüft jeder Untermandant selbst), **und** der Benutzer das Recht hat
+(falls verlangt). Mandant und Baum über `IPermissionScope` + `ITenantHierarchy`, Recht/Feature über
+`VerifyUserPermissions`/`VerifyActivatedFeatures`, gebündelt in `IReportQueryAccess` (austauschbar).
+
+### 165.3 Ausführung
+
+Über die Datenquellen des Toolkits: ein DbContext führt den Text als Linq aus (wie die Diagnose-Queries, `M:`-Direktive
+gilt), ein DynamicDataAdapter als SQL. Quellen per `ReportQuerySourceOptions` (Schlüssel bzw. `*`), sonst Rückfall auf
+die Quellen der Diagnose-Queries (`FallbackToDiagnosticsSources`, Vorgabe true). Argumente werden in den Typ des
+Parameters umgewandelt; Texte liest die Definition mit dem Format des Parameters. Das Skript-Label ist
+`ReportQuery:<Name>`, damit eine gleichnamige Diagnose-Query keinen Puffereintrag teilt.
+
+Neu in `ITVComponents.WebCoreToolkit.EntityFramework`: `ServicesExtensions.WrapDataSource(options, key, area)` (öffentlich;
+`ContextForDiagnosticsQuery` nutzt ihn jetzt, Verhalten unverändert).
+
+### 165.4 Tests
+
+`ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Test`: 9/9 (Baum, Feature, Recht, Parameter, Linq-Lauf mit
+Umwandlung, fehlendes Argument, Element in einer Schleife).
+
+### 165.5 Was zu tun ist
+
+Host: `services.AddDbContextFactory<ReportQueryContext>(…)` mit Provider und Migrations-Assembly,
+`services.AddReportQueries()` (optional eigene Quellen), `ITenantHierarchy` registriert (`AddTenantHierarchy`), und in der
+Registry des Designers `registry.UseReportQueries()`.
