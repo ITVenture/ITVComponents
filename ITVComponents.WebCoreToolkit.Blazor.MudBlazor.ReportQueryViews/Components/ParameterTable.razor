@@ -1,0 +1,89 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+
+@*
+    The parameters of a query, edited in place, in their order. Texts given as arguments are read with the format of the
+    parameter (e.g. dd.MM.yyyy for a date); a parameter that is optional takes its default value when the argument is left out.
+*@
+
+<MudSimpleTable Dense="true" Hover="true" Elevation="0">
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Format</th>
+            <th>Optional</th>
+            <th>Default</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @for (int i = 0; i < Parameters.Count; i++)
+        {
+            var index = i;
+            var p = Parameters[i];
+            <tr @key="p">
+                <td><MudTextField T="string" Value="@p.Name" ValueChanged="@(v => SetName(p, v))" Margin="Margin.Dense" MaxLength="128" Placeholder="Name" /></td>
+                <td>
+                    <MudSelect T="QueryParameterTypes" @bind-Value="p.Type" Dense="true" Margin="Margin.Dense">
+                        @foreach (var type in Enum.GetValues<QueryParameterTypes>())
+                        {
+                            <MudSelectItem T="QueryParameterTypes" Value="@type">@type</MudSelectItem>
+                        }
+                    </MudSelect>
+                </td>
+                <td><MudTextField @bind-Value="p.Format" Margin="Margin.Dense" MaxLength="128" /></td>
+                <td><MudCheckBox @bind-Value="p.Optional" Dense="true" /></td>
+                <td><MudTextField @bind-Value="p.DefaultValue" Margin="Margin.Dense" MaxLength="1024" /></td>
+                <td style="white-space:nowrap">
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(index == 0)" title="Up"
+                                   OnClick="@(() => Move(index, -1))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(index == Parameters.Count - 1)" title="Down"
+                                   OnClick="@(() => Move(index, 1))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Remove"
+                                   OnClick="@(() => Remove(index))" />
+                </td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+<MudButton StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Text" OnClick="Add">
+    Add parameter
+</MudButton>
+
+@code {
+    /// <summary>The parameters; changed in place</summary>
+    [Parameter, EditorRequired] public List<ReportQueryEditParameter> Parameters { get; set; } = default!;
+
+    /// <summary>Called after a parameter was added, removed, moved or renamed</summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private Task SetName(ReportQueryEditParameter parameter, string? name)
+    {
+        parameter.Name = name ?? string.Empty;
+        return Changed.InvokeAsync();
+    }
+
+    private Task Add()
+    {
+        Parameters.Add(new ReportQueryEditParameter());
+        return Changed.InvokeAsync();
+    }
+
+    private Task Remove(int index)
+    {
+        Parameters.RemoveAt(index);
+        return Changed.InvokeAsync();
+    }
+
+    private Task Move(int index, int delta)
+    {
+        var target = index + delta;
+        if (target < 0 || target >= Parameters.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        (Parameters[index], Parameters[target]) = (Parameters[target], Parameters[index]);
+        return Changed.InvokeAsync();
+    }
+}

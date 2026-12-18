@@ -1,0 +1,63 @@
+@page "/Util/ReportQueries"
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+@rendermode @(RenderMode.InteractiveServer)
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject IReportQueryAdministration Admin
+
+@*
+    The stored report queries (tab "Queries") and the ad hoc workbench (tab "Ad hoc"). The queries belong to all tenants
+    and the workbench runs any code on the data sources: the permissions ReportQueries.View/Write/AdHoc are meant for
+    system administrators.
+*@
+
+<PageTitle>Report queries</PageTitle>
+
+<MudText Typo="Typo.h5" GutterBottom="true">Report queries</MudText>
+
+@if (!Admin.CanView && !Admin.CanRunAdHoc)
+{
+    <MudAlert Severity="Severity.Warning">No permission to see the report queries.</MudAlert>
+}
+else
+{
+    <MudTabs @bind-ActivePanelIndex="activeTab" Elevation="0" KeepPanelsAlive="true" TabPanelsClass="pt-3">
+        @if (Admin.CanView)
+        {
+            <MudTabPanel Text="Queries" Icon="@Icons.Material.Filled.List">
+                <ReportQueryList @ref="list" OnOpenInWorkbench="OpenInWorkbench" />
+            </MudTabPanel>
+        }
+        @if (Admin.CanRunAdHoc)
+        {
+            <MudTabPanel Text="Ad hoc" Icon="@Icons.Material.Filled.Terminal">
+                <AdHocWorkbench @ref="workbench" OnSaved="ListChanged" />
+            </MudTabPanel>
+        }
+    </MudTabs>
+}
+
+@code {
+    private int activeTab;
+    private ReportQueryList? list;
+    private AdHocWorkbench? workbench;
+
+    private async Task OpenInWorkbench(int reportQueryId)
+    {
+        if (workbench is null)
+        {
+            return;
+        }
+
+        // the workbench is the last tab
+        activeTab = Admin.CanView ? 1 : 0;
+        await workbench.OpenAsync(reportQueryId);
+    }
+
+    private async Task ListChanged()
+    {
+        if (list is not null)
+        {
+            await list.Reload();
+        }
+    }
+}

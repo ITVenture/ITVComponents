@@ -1,4 +1,3 @@
-using System.Collections;
 using ITVComponents.TypeConversion;
 using ITVComponents.WebCoreToolkit.EntityFramework.DataSources;
 using ITVComponents.WebCoreToolkit.EntityFramework.Extensions;
@@ -21,22 +20,17 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries
     /// </summary>
     internal sealed class ReportQueryCatalog : IReportQueryCatalog
     {
-        /// <summary>Prefix of the script label, so a report query never shares the script buffer entry of a diagnostics query of the same name</summary>
-        internal const string ScriptLabelPrefix = "ReportQuery:";
-
         private readonly IDbContextFactory<ReportQueryContext> contextFactory;
         private readonly IReportQueryAccess access;
-        private readonly IServiceProvider services;
-        private readonly IOptions<ReportQuerySourceOptions> sourceOptions;
+        private readonly ReportQueryRunner runner;
         private readonly ILogger<ReportQueryCatalog> logger;
 
-        public ReportQueryCatalog(IDbContextFactory<ReportQueryContext> contextFactory, IReportQueryAccess access, IServiceProvider services,
-            IOptions<ReportQuerySourceOptions> sourceOptions, ILogger<ReportQueryCatalog> logger)
+        public ReportQueryCatalog(IDbContextFactory<ReportQueryContext> contextFactory, IReportQueryAccess access, ReportQueryRunner runner,
+            ILogger<ReportQueryCatalog> logger)
         {
             this.contextFactory = contextFactory;
             this.access = access;
-            this.services = services;
-            this.sourceOptions = sourceOptions;
+            this.runner = runner;
             this.logger = logger;
         }
 
@@ -61,27 +55,14 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries
                         ?? throw new ReportQueryException($"The report query '{name}' is not available.");
             var definition = ToDefinition(query);
             var converted = ConvertArguments(query, arguments ?? new Dictionary<string, object?>());
-            using var source = OpenSource(query.DataSource)
-                               ?? throw new ReportQueryException($"No data source is registered for the key '{query.DataSource}' of the report query '{name}'.");
-            IEnumerable rows;
             try
             {
-                rows = source.RunDiagnosticsQuery(definition, services.GetService<IContextUserProvider>()?.User!, services, converted);
+                return runner.Run(definition, converted, null, out _, cancellationToken);
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            catch (ReportQueryException ex)
             {
                 throw new ReportQueryException($"The report query '{name}' could not be run: {ex.Message}", ex);
             }
-
-            // read everything before the source (and the scope that owns it) goes away
-            var retVal = new List<object>();
-            foreach (var row in rows)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                retVal.Add(row);
-            }
-
-            return retVal;
         }
 
         private async Task<ReportQuery?> FindAvailableAsync(string name, CancellationToken cancellationToken)
@@ -147,23 +128,6 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries
             return true;
         }
 
-        private IWrappedDataSource? OpenSource(string sourceKey)
-        {
-            var own = sourceOptions.Value;
-            if (own.Factories.ContainsKey(sourceKey) || own.Factories.ContainsKey("*"))
-            {
-                return services.WrapDataSource(own, sourceKey, own.Area);
-            }
-
-            if (own.FallbackToDiagnosticsSources && services.GetService<IOptions<DiagnosticsSourceOptions>>()?.Value is { } diagnostics)
-            {
-                return services.WrapDataSource(diagnostics, sourceKey, own.Area);
-            }
-
-            logger.LogError("No data source factory is registered for the key {Source}.", sourceKey);
-            return null;
-        }
-
         private static Dictionary<string, object> ConvertArguments(ReportQuery query, IDictionary<string, object?> arguments)
         {
             var retVal = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -210,22 +174,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries
 
         private static DiagnosticsQueryDefinition ToDefinition(ReportQuery query)
         {
-            return new DiagnosticsQueryDefinition
-            {
-                DiagnosticsQueryName = $"{ScriptLabelPrefix}{query.Name}",
-                DbContext = query.DataSource,
-                AutoReturn = query.AutoReturn,
-                QueryText = query.QueryText,
-                Permission = query.RequiredPermission,
-                Parameters = query.Parameters.OrderBy(n => n.SortOrder).Select(n => new DiagnosticsQueryParameterDefinition
-                {
-                    ParameterName = n.ParameterName,
-                    ParameterType = n.ParameterType,
-                    Format = n.Format,
-                    Optional = n.Optional,
-                    DefaultValue = n.DefaultValue
-                }).ToList()
-            };
+            return ReportQueryRunner.Definition(query.Name, query.DataSource, query.QueryText, query.AutoReturn, query.RequiredPermission,
+                query.Parameters.OrderBy(n => n.SortOrder));
         }
 
         private static ReportQueryInfo ToInfo(ReportQuery query)

@@ -16,5 +16,11 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Options
 
         /// <summary>Gets or sets the area passed to the factories</summary>
         public string? Area { get; set; }
+
+        /// <summary>
+        /// Gets or sets the most rows an ad hoc query of the administration reads (default 10000); the result says when there
+        /// were more
+        /// </summary>
+        public int MaxAdHocRows { get; set; } = 10000;
     }
 }

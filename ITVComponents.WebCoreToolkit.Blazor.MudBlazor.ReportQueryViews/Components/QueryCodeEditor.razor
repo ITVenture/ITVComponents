@@ -1,0 +1,68 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+@using BlazorMonaco
+@using BlazorMonaco.Editor
+@inject IJSRuntime JS
+
+@*
+    Monaco for the query text. The value is given once; the owner reads the edited text with GetValueAsync (no round trip per
+    key under Blazor Server). The scripts come from AddReportQueryViews() through <ITVentureReferences />.
+*@
+
+<div style="@HostStyle">
+    <StandaloneCodeEditor @ref="editor" ConstructionOptions="BuildOptions" />
+</div>
+
+@code {
+    /// <summary>The initial text</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>The Monaco language ("csharp" or "sql")</summary>
+    [Parameter] public string Language { get; set; } = "csharp";
+
+    /// <summary>The height in px</summary>
+    [Parameter] public int Height { get; set; } = 280;
+
+    private StandaloneCodeEditor? editor;
+
+    private string HostStyle => $"height:{Height}px;border:1px solid var(--mud-palette-lines-inputs);border-radius:var(--mud-default-borderradius);overflow:hidden;";
+
+    private StandaloneEditorConstructionOptions BuildOptions(StandaloneCodeEditor _) => new()
+    {
+        Language = Language,
+        Value = Value ?? string.Empty,
+        AutomaticLayout = true,
+        Minimap = new EditorMinimapOptions { Enabled = false },
+        ScrollBeyondLastLine = false,
+        FontSize = 13
+    };
+
+    /// <summary>Gets the text now (the initial one while the editor is not there yet)</summary>
+    public async Task<string> GetValueAsync() => editor is null ? Value ?? string.Empty : await editor.GetValue();
+
+    /// <summary>Replaces the text</summary>
+    public async Task SetValueAsync(string value)
+    {
+        Value = value;
+        if (editor is not null)
+        {
+            await editor.SetValue(value);
+        }
+    }
+
+    /// <summary>Switches the highlighting without losing the text</summary>
+    public async Task SetLanguageAsync(string language)
+    {
+        Language = language;
+        if (editor is null)
+        {
+            return;
+        }
+
+        var model = await editor.GetModel();
+        // the IJSRuntime overload: the one without is WASM-only and does nothing under Blazor Server
+        if (model is not null)
+        {
+            await global::BlazorMonaco.Editor.Global.SetModelLanguage(JS, model, language);
+        }
+    }
+}

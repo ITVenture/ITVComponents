@@ -191,7 +191,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Test
     {
         private readonly ServiceProvider services;
 
-        public Host(int? currentTenant)
+        public Host(int? currentTenant, Action<IServiceCollection>? configure = null)
         {
             var db = Guid.NewGuid().ToString("N");
             Access = new FakeAccess { CurrentTenantId = currentTenant };
@@ -201,6 +201,7 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Test
             collection.AddDbContext<ShopContext>(o => o.UseInMemoryDatabase($"s{db}"));
             collection.AddSingleton<IReportQueryAccess>(Access);
             collection.AddReportQueries(o => o.RegisterService("Shop", (sp, key, area) => sp.GetRequiredService<ShopContext>()));
+            configure?.Invoke(collection);
             services = collection.BuildServiceProvider();
             Scope = services.CreateScope();
         }
@@ -212,6 +213,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Test
         public IServiceScope Scope { get; }
 
         public IReportQueryCatalog Catalog => Scope.ServiceProvider.GetRequiredService<IReportQueryCatalog>();
+
+        public Administration.IReportQueryAdministration Admin => Scope.ServiceProvider.GetRequiredService<Administration.IReportQueryAdministration>();
 
         public async Task<string[]> AvailableAsync() => (await Catalog.GetAvailableAsync()).Select(n => n.Name).ToArray();
 

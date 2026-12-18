@@ -1,0 +1,28 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+
+@* The key of a data source: the configured keys, and any other when a wildcard source is configured *@
+
+<MudAutocomplete T="string" Value="@Value" ValueChanged="ValueChanged" SearchFunc="Search" Label="Data source" Required="true"
+                 Dense="true" Margin="Margin.Dense" ResetValueOnEmptyText="false" CoerceText="@(!AcceptsAny)" CoerceValue="@AcceptsAny"
+                 MaxItems="null" Style="min-width:240px" />
+
+@code {
+    /// <summary>The key</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Called with a new key</summary>
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The configured keys</summary>
+    [Parameter] public IReadOnlyList<string> DataSources { get; set; } = Array.Empty<string>();
+
+    /// <summary>Whether a key that is not listed is accepted</summary>
+    [Parameter] public bool AcceptsAny { get; set; }
+
+    private Task<IEnumerable<string>> Search(string? text, CancellationToken cancellation)
+    {
+        // opening the list with the current value shows all keys
+        var all = string.IsNullOrWhiteSpace(text) || text == Value;
+        return Task.FromResult(all ? DataSources.AsEnumerable() : DataSources.Where(n => n.Contains(text!, StringComparison.OrdinalIgnoreCase)));
+    }
+}

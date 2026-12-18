@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -42,11 +42,10 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.Helpers
 
             return VerifyArguments(query, queryArguments, (name, value, type, nullable) =>
             {
-                if (!queryArguments.ContainsKey(name))
-                {
-                    queryArguments.Add(name, value);
-                }
-
+                // always the processed value: a text argument was parsed into the type of the parameter (with its format),
+                // and the script declares the variable with that type. Keeping the raw text made the typed compile fail
+                // and the dynamic fallback throw "cannot convert string to int" at run time
+                queryArguments[name] = value;
                 writeParam(name, type, nullable);
             }, writeParam);
         }

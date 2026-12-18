@@ -1,0 +1,172 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@inject IReportQueryAdministration Admin
+
+@*
+    Creates or changes a stored query: general settings and text, parameters (in their order), tenants and the sample result
+    for the report designer. Saves itself, so a rejected query (name taken, invalid sample, ...) keeps the dialog open with
+    the message; the result is the id. The panels stay alive, the editor would lose its text otherwise.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <DialogFillStyles />
+        @if (error != null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" ShowCloseIcon="true" CloseIconClicked="@(() => error = null)">@error</MudAlert>
+        }
+        <MudTabs Elevation="0" KeepPanelsAlive="true" TabPanelsClass="pt-2">
+            <MudTabPanel Text="Query">
+                <MudTextField @bind-Value="Model.Name" Label="Name" Required="true" MaxLength="128" Margin="Margin.Dense" />
+                <MudTextField @bind-Value="Model.Description" Label="Description" MaxLength="1024" Lines="2" Margin="Margin.Dense" />
+                <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                    <DataSourceField @bind-Value="Model.DataSource" DataSources="DataSources" AcceptsAny="AcceptsAny" />
+                    <MudCheckBox @bind-Value="Model.AutoReturn" Label="Auto return (Linq expression)" />
+                </MudStack>
+                <MudStack Row="true" Spacing="2">
+                    <MudTextField @bind-Value="Model.RequiredPermission" Label="Required permission (optional)" MaxLength="512" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="Model.RequiredFeature" Label="Required feature of the tenant (optional)" MaxLength="512" Margin="Margin.Dense" />
+                </MudStack>
+                <div class="d-flex align-center justify-space-between mt-3 mb-1">
+                    <MudText Typo="Typo.caption">Query text</MudText>
+                    <MudToggleGroup T="string" Value="@language" ValueChanged="SetLanguage" Size="Size.Small" Color="Color.Primary" CheckMark="false">
+                        <MudToggleItem Value="@("csharp")" Text="Linq" />
+                        <MudToggleItem Value="@("sql")" Text="SQL" />
+                    </MudToggleGroup>
+                </div>
+                <QueryCodeEditor @ref="editor" Value="@Model.QueryText" Language="@language" Height="300" />
+            </MudTabPanel>
+            <MudTabPanel Text="Parameters">
+                <ParameterTable Parameters="Model.Parameters" />
+            </MudTabPanel>
+            <MudTabPanel Text="@($"Tenants ({Model.Assignments.Count})")">
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    The query is available in the assigned tenants and - when inherited - in all tenants below them, if the tenant has
+                    the required feature and the user the required permission.
+                </MudText>
+                @foreach (var assignment in Model.Assignments)
+                {
+                    var a = assignment;
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" @key="a">
+                        @if (Tenants.Count != 0)
+                        {
+                            <MudSelect T="int" @bind-Value="a.TenantId" Label="Tenant" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
+                                @if (Tenants.All(n => n.TenantId != a.TenantId))
+                                {
+                                    <MudSelectItem T="int" Value="@a.TenantId">(unknown tenant @a.TenantId)</MudSelectItem>
+                                }
+                                @foreach (var tenant in Tenants)
+                                {
+                                    <MudSelectItem T="int" Value="@tenant.TenantId">@tenant.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        }
+                        else
+                        {
+                            <MudNumericField T="int" @bind-Value="a.TenantId" Label="Tenant id" Margin="Margin.Dense" Style="max-width:160px" />
+                        }
+                        <MudCheckBox @bind-Value="a.Inheritable" Label="Sub tenants too" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Remove"
+                                       OnClick="@(() => Model.Assignments.Remove(a))" />
+                    </MudStack>
+                }
+                <MudButton StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Text" OnClick="AddAssignment">Add tenant</MudButton>
+            </MudTabPanel>
+            <MudTabPanel Text="Sample">
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    JSON the report designer puts into the sample data when the query is chosen, so the fields of the rows can be
+                    completed. Run the query in the ad hoc tab and take its result to fill it.
+                </MudText>
+                <MudTextField @bind-Value="Model.SampleResult" Lines="14" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Style="font-family:monospace;font-size:0.8rem" />
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <DialogMaximizeToggle NormalMaxWidth="MaxWidth.Large" />
+        <MudSpacer />
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="saving" OnClick="Save">@(Model.ReportQueryId == 0 ? "Create" : "Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The query; changed in place</summary>
+    [Parameter, EditorRequired] public ReportQueryEdit Model { get; set; } = default!;
+
+    /// <summary>The keys of the data sources</summary>
+    [Parameter] public IReadOnlyList<string> DataSources { get; set; } = Array.Empty<string>();
+
+    /// <summary>Whether a key that is not listed is accepted</summary>
+    [Parameter] public bool AcceptsAny { get; set; }
+
+    /// <summary>The tenants; empty: ids are entered</summary>
+    [Parameter] public IReadOnlyList<ReportQueryTenant> Tenants { get; set; } = Array.Empty<ReportQueryTenant>();
+
+    private QueryCodeEditor? editor;
+    private string language = "csharp";
+    private string? error;
+    private bool saving;
+
+    protected override void OnInitialized()
+    {
+        language = QueryLanguage.Guess(Model.QueryText);
+    }
+
+    private async Task SetLanguage(string value)
+    {
+        language = value;
+        if (editor is not null)
+        {
+            await editor.SetLanguageAsync(value);
+        }
+    }
+
+    private void AddAssignment()
+    {
+        Model.Assignments.Add(new ReportQueryEditAssignment
+        {
+            TenantId = Tenants.FirstOrDefault(n => Model.Assignments.All(a => a.TenantId != n.TenantId))?.TenantId ?? 0
+        });
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task Save()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            if (editor is not null)
+            {
+                Model.QueryText = await editor.GetValueAsync();
+            }
+
+            var id = await Admin.SaveAsync(Model);
+            MudDialog.Close(DialogResult.Ok(id));
+        }
+        catch (ReportQueryException ex)
+        {
+            // a validation message for the user; the administration logged nothing for it
+            LogEnvironment.LogDebugEvent($"Report query not saved: {ex.Message}", LogSeverity.Report);
+            error = ex.Message;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Saving the report query {Model.Name} failed: {ex.OutlineException()}", LogSeverity.Error);
+            error = $"Saving failed: {ex.Message}";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

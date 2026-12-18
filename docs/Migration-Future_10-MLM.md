@@ -12471,3 +12471,50 @@ Erweiterungen (z.B. `StoredQuerySource`) laufen damit in der Vorschau tatsächli
 sein (Blazor: Circuit-Scope).
 
 Tests: `ITVComponents.Reporting.Test/DesignSampleTest.cs`, `ReportQueries.Test/StoredQueryChoicesTest.cs`.
+
+## 167. Report-Queries verwalten und ad hoc ausführen — **additiv; neues Paket ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews**
+
+### 167.1 Backend (`ReportQueries`)
+
+- `IReportQueryAdministration` (registriert mit `AddReportQueries()`): Liste mit Suche/Paging, Laden (Id/Name), Speichern
+  (Anlegen/Ändern samt Parametern in Reihenfolge und Zuweisungen; Prüfung: Name eindeutig, Datenquelle bekannt — ausser
+  bei `*`-Quelle —, Text nicht leer, Parameter/Mandanten nicht doppelt, `SampleResult` gültiges JSON), Löschen,
+  Datenquellen-Schlüssel, Mandantenliste (über `IAllTenantsReader`, ohne ihn leer + Warnung) und **Ad-hoc-Lauf**.
+- Rechte (`ReportQueryPermissions`): `ReportQueries.View`, `ReportQueries.Write`, `ReportQueries.AdHoc`. Jedes Mitglied
+  prüft selbst und wirft sonst `UnauthorizedAccessException` (mit Warnung im Log). Die Queries gehören **allen** Mandanten
+  und Ad hoc führt beliebigen Code auf den Datenquellen aus: **nur System-Administratoren** geben.
+- Ad hoc: liest höchstens `ReportQuerySourceOptions.MaxAdHocRows` (Vorgabe 10000) bzw. weniger auf Wunsch, meldet
+  „mehr vorhanden“, flacht die Zeilen zu einer Tabelle ab (Dictionaries nach Schlüsseln, Objekte nach öffentlichen
+  Eigenschaften, Listen/Objekte als Kurztext, nicht ladbare Navigationen als „(not loaded)“) und liefert die ersten 20
+  Zeilen als JSON für `SampleResult`. Jeder Lauf wird mit Benutzer, Quelle, Zeilen und Dauer protokolliert (Information).
+- Die Ausführung (Datenquelle öffnen, Definition bauen, Zeilen lesen) liegt jetzt gemeinsam in `ReportQueryRunner`;
+  Katalog und Verwaltung nutzen sie. Verhalten des Katalogs unverändert.
+- Hinweis Speicher: jeder neue Linq-Text wird einmal kompiliert und bleibt (NativeScriptHelper), wie bei den
+  Diagnose-Queries.
+
+### 167.2 Oberfläche
+
+Seite `/Util/ReportQueries` mit zwei Reitern:
+- **Queries**: Liste (Suche, Paging auf dem Server), Anlegen/Bearbeiten im Dialog (Query mit Monaco und Linq/SQL-Umschalter,
+  Parameter mit Reihenfolge, Mandanten mit „Untermandanten auch“, Beispiel-JSON), Löschen, „im Ad-hoc-Reiter öffnen“.
+- **Ad hoc**: Datenquelle, Auto-Return, max. Zeilen, Text, optional Parameter + Argumente; Ergebnis als Raster mit Sortieren,
+  Filter und Paging (im Speicher). Eine geöffnete Query lässt sich mit Text und Ergebnis als Beispiel zurückspeichern oder
+  als neue Query anlegen.
+
+### 167.3 Was zu tun ist
+
+Host: Paket `ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews` referenzieren und den WebPart laden (oder
+`services.AddReportQueryViews()`), `AddReportQueries()` wie in §165, die drei Rechte an System-Administratoren geben und
+einen Navigationseintrag auf `Util/ReportQueries` anlegen. Für die Mandantenauswahl muss ein `IAllTenantsReader`
+registriert sein (bringt der Sicherheitskontext mit), sonst werden Mandanten-Ids eingetippt.
+
+### 167.4 Fehlerbehebung `DiagnoseQueryHelper.VerifyArguments` (WebCoreToolkit.EntityFramework)
+
+Beim Aufruf mit Argumenten als `IDictionary<string, object>` (`RunDiagnosticsQuery(..., IDictionary<string, object>)`) wurde
+ein **Text**-Argument zwar mit Typ und Format des Parameters gelesen, im Wörterbuch blieb aber der Text stehen. Das Skript
+deklariert die Variable typisiert (`int MinAge = Global.MinAge;`): die typisierte Übersetzung scheiterte, der dynamische
+Rückfall warf zur Laufzeit „cannot convert string to int“. Jetzt steht der gelesene Wert im Wörterbuch. Betroffen waren
+gespeicherte Report-Queries mit Text-Argumenten (§165) und jeder Host, der Texte über diese Überladung übergibt; die
+Überladung mit `IDictionary<string, string>` war nie betroffen.
+
+Tests: `ReportQueries.Test/ReportQueryAdministrationTest.cs`.

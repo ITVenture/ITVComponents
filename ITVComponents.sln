@@ -273,6 +273,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ITVComponents.WebCoreToolki
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.PostgreSql", "ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.PostgreSql\ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.PostgreSql.csproj", "{6F792B2F-5BA6-4709-B1ED-2AAF4C870649}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews", "ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews\ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.csproj", "{2832723B-7883-4BC0-8B00-5F6D12C5BD96}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -1903,6 +1905,18 @@ Global
 		{6F792B2F-5BA6-4709-B1ED-2AAF4C870649}.Release|x86.Build.0 = Release|Any CPU
 		{6F792B2F-5BA6-4709-B1ED-2AAF4C870649}.Release|x64.ActiveCfg = Release|Any CPU
 		{6F792B2F-5BA6-4709-B1ED-2AAF4C870649}.Release|x64.Build.0 = Release|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Debug|x86.Build.0 = Debug|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Debug|x64.Build.0 = Debug|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Release|x86.ActiveCfg = Release|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Release|x86.Build.0 = Release|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Release|x64.ActiveCfg = Release|Any CPU
+		{2832723B-7883-4BC0-8B00-5F6D12C5BD96}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

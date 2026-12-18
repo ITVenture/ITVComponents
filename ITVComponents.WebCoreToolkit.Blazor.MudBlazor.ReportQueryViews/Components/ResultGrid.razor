@@ -1,0 +1,138 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+
+@*
+    Shows the rows of an ad hoc query: one column per result column, sorting and paging in memory, a quick filter over all
+    cells. The grid is created anew for every result (@key), because the columns change.
+*@
+
+<MudDataGrid T="ResultRow" @key="Result" Items="Result.Rows" Dense="true" Hover="true" Striped="true"
+             RowsPerPage="25" SortMode="SortMode.Single" QuickFilter="Matches" HorizontalScrollbar="true" Class="mt-2">
+    <ToolBarContent>
+        <MudText Typo="Typo.body2">
+            @Result.Rows.Count row(s)@(Result.Truncated ? " - there are more, not read" : string.Empty), @Result.Elapsed.TotalMilliseconds.ToString("0", CultureInfo.CurrentCulture) ms
+        </MudText>
+        <MudSpacer />
+        <MudTextField T="string" @bind-Value="filter" Placeholder="Filter" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Immediate="true" DebounceInterval="300" Margin="Margin.Dense" Class="mt-0" Style="max-width:280px" />
+    </ToolBarContent>
+    <Columns>
+        @foreach (var column in Result.Columns)
+        {
+            var name = column;
+            <TemplateColumn T="ResultRow" Title="@name" SortBy="@(row => SortKey(row, name))">
+                <CellTemplate>
+                    @if (context.Item.TryGetValue(name, out var value) && value != null)
+                    {
+                        <span style="white-space:nowrap">@Format(value)</span>
+                    }
+                    else
+                    {
+                        <span class="mud-text-disabled">null</span>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        }
+    </Columns>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2">The query returned no rows.</MudText>
+    </NoRecordsContent>
+    <PagerContent>
+        <MudDataGridPager T="ResultRow" PageSizeOptions="@(new[] { 25, 50, 100, 250 })" />
+    </PagerContent>
+</MudDataGrid>
+
+@code {
+    /// <summary>The result to show</summary>
+    [Parameter, EditorRequired] public AdHocQueryResult Result { get; set; } = default!;
+
+    private string? filter;
+
+    private bool Matches(ResultRow row)
+    {
+        if (string.IsNullOrWhiteSpace(filter))
+        {
+            return true;
+        }
+
+        return row.Values.Any(n => n != null && Format(n).Contains(filter, StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    private static object SortKey(ResultRow row, string column)
+    {
+        return new CellKey(row.TryGetValue(column, out var value) ? value : null);
+    }
+
+    /// <summary>
+    /// Orders the values of a column even when they have different types (dictionaries of SQL rows): empty first, then
+    /// numbers, dates, switches and texts
+    /// </summary>
+    private sealed class CellKey : IComparable
+    {
+        private readonly int rank;
+        private readonly double number;
+        private readonly DateTime date;
+        private readonly string text;
+
+        public CellKey(object? value)
+        {
+            text = string.Empty;
+            switch (value)
+            {
+                case null:
+                    rank = 0;
+                    break;
+                case DateTime d:
+                    rank = 2;
+                    date = d;
+                    break;
+                case DateTimeOffset o:
+                    rank = 2;
+                    date = o.UtcDateTime;
+                    break;
+                case bool b:
+                    rank = 3;
+                    number = b ? 1 : 0;
+                    break;
+                case IConvertible convertible when value is not char && (value.GetType().IsPrimitive || value is decimal):
+                    rank = 1;
+                    number = convertible.ToDouble(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    rank = 4;
+                    text = value.ToString() ?? string.Empty;
+                    break;
+            }
+        }
+
+        public int CompareTo(object? obj)
+        {
+            if (obj is not CellKey other)
+            {
+                return 1;
+            }
+
+            if (rank != other.rank)
+            {
+                return rank.CompareTo(other.rank);
+            }
+
+            return rank switch
+            {
+                1 or 3 => number.CompareTo(other.number),
+                2 => date.CompareTo(other.date),
+                4 => string.Compare(text, other.text, StringComparison.CurrentCultureIgnoreCase),
+                _ => 0
+            };
+        }
+    }
+
+    private static string Format(object value)
+    {
+        return value switch
+        {
+            DateTime date => date.TimeOfDay == TimeSpan.Zero ? date.ToString("d", CultureInfo.CurrentCulture) : date.ToString("g", CultureInfo.CurrentCulture),
+            IFormattable formattable => formattable.ToString(null, CultureInfo.CurrentCulture),
+            _ => value.ToString() ?? string.Empty
+        };
+    }
+}

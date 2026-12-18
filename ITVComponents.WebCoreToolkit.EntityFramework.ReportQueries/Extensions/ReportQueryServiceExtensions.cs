@@ -1,4 +1,5 @@
 using ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Abstractions;
+using ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Administration;
 using ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Options;
 using ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Security;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +22,9 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.Extensions
         public static IServiceCollection AddReportQueries(this IServiceCollection services, Action<ReportQuerySourceOptions>? configureSources = null)
         {
             services.TryAddScoped<IReportQueryAccess, ToolkitReportQueryAccess>();
+            services.TryAddScoped<ReportQueryRunner>();
             services.TryAddScoped<IReportQueryCatalog, ReportQueryCatalog>();
+            services.TryAddScoped<IReportQueryAdministration, ReportQueryAdministration>();
             var options = services.AddOptions<ReportQuerySourceOptions>();
             if (configureSources != null)
             {

@@ -1,0 +1,139 @@
+@namespace ITVComponents.WebCoreToolkit.Blazor.MudBlazor.ReportQueryViews.Components
+@using ITVComponents.Helpers
+@using ITVComponents.Logging
+@inject IReportQueryAdministration Admin
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+@* The stored queries: search, paging on the server, create/edit/delete, open in the ad hoc workbench *@
+
+<MudDataGrid T="ReportQueryListItem" @ref="grid" ServerData="LoadData" RowsPerPage="25" Hover="true" Dense="true">
+    <ToolBarContent>
+        <CrudGridToolbar OnRefresh="Reload" Title="Report queries" @bind-Search="search" OnSearch="Reload">
+            @if (Admin.CanWrite)
+            {
+                <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary" Class="ml-2" OnClick="Create">
+                    Add query
+                </MudButton>
+            }
+        </CrudGridToolbar>
+    </ToolBarContent>
+    <Columns>
+        <PropertyColumn Property="x => x.Name" Title="Name" Sortable="false" />
+        <PropertyColumn Property="x => x.Description" Title="Description" Sortable="false" />
+        <PropertyColumn Property="x => x.DataSource" Title="Data source" Sortable="false" />
+        <PropertyColumn Property="x => x.ParameterCount" Title="Parameters" Sortable="false" />
+        <PropertyColumn Property="x => x.AssignmentCount" Title="Tenants" Sortable="false" />
+        <TemplateColumn T="ReportQueryListItem" Title="Gate" Sortable="false">
+            <CellTemplate>
+                @if (!string.IsNullOrEmpty(context.Item.RequiredFeature))
+                {
+                    <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Extension">@context.Item.RequiredFeature</MudChip>
+                }
+                @if (!string.IsNullOrEmpty(context.Item.RequiredPermission))
+                {
+                    <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Lock">@context.Item.RequiredPermission</MudChip>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn T="ReportQueryListItem" Title="" Sortable="false">
+            <CellTemplate>
+                <MudStack Row="true" Spacing="1">
+                    @if (Admin.CanRunAdHoc && OnOpenInWorkbench.HasDelegate)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" title="Open in the ad hoc workbench"
+                                       OnClick="@(() => OnOpenInWorkbench.InvokeAsync(context.Item.ReportQueryId))" />
+                    }
+                    @if (Admin.CanWrite)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Edit" OnClick="@(() => Edit(context.Item.ReportQueryId))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Delete" OnClick="@(() => Delete(context.Item))" />
+                    }
+                </MudStack>
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <PagerContent>
+        <MudDataGridPager T="ReportQueryListItem" />
+    </PagerContent>
+</MudDataGrid>
+
+@code {
+    private MudDataGrid<ReportQueryListItem>? grid;
+    private string? search;
+
+    /// <summary>Called with the id of a query to open in the ad hoc workbench</summary>
+    [Parameter] public EventCallback<int> OnOpenInWorkbench { get; set; }
+
+    /// <summary>Loads the list again (e.g. after the workbench saved a query)</summary>
+    public async Task Reload()
+    {
+        if (grid is not null)
+        {
+            await grid.ReloadServerData();
+        }
+    }
+
+    private async Task<GridData<ReportQueryListItem>> LoadData(GridState<ReportQueryListItem> state, CancellationToken cancellation)
+    {
+        try
+        {
+            var page = await Admin.ListAsync(search, state.Page * state.PageSize, state.PageSize, cancellation);
+            return new GridData<ReportQueryListItem> { Items = page.Items, TotalItems = page.TotalCount };
+        }
+        catch (OperationCanceledException)
+        {
+            return new GridData<ReportQueryListItem> { Items = Array.Empty<ReportQueryListItem>() };
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"The report queries could not be listed: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add($"The report queries could not be listed: {ex.Message}", Severity.Error);
+            return new GridData<ReportQueryListItem> { Items = Array.Empty<ReportQueryListItem>() };
+        }
+    }
+
+    private Task Create() => QueryDialogs.EditAsync(DialogService, Admin, new ReportQueryEdit(), Snackbar, Reload);
+
+    private async Task Edit(int id)
+    {
+        var query = await Admin.GetAsync(id);
+        if (query == null)
+        {
+            Snackbar.Add("The query does not exist any more.", Severity.Warning);
+            await Reload();
+            return;
+        }
+
+        await QueryDialogs.EditAsync(DialogService, Admin, query, Snackbar, Reload);
+    }
+
+    private async Task Delete(ReportQueryListItem item)
+    {
+        var ok = await DialogService.ShowMessageBoxAsync("Delete query",
+            $"Really delete '{item.Name}'? Reports that use it cannot load their data any more.", yesText: "Delete", cancelText: "Cancel");
+        if (ok != true)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await Admin.DeleteAsync(item.ReportQueryId))
+            {
+                Snackbar.Add("Query deleted.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("The query did not exist any more.", Severity.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogEnvironment.LogEvent($"Deleting the report query {item.Name} failed: {ex.OutlineException()}", LogSeverity.Error);
+            Snackbar.Add($"Deleting failed: {ex.Message}", Severity.Error);
+        }
+
+        await Reload();
+    }
+}
