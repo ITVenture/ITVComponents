@@ -12391,7 +12391,7 @@ Bewusst getrennt von den Diagnose-Queries und ohne Abhängigkeit vom SecurityCon
 `ReportQueryContext` mit `ReportQuery` (Name eindeutig, `DataSource`, `QueryText`, `AutoReturn`, optional
 `RequiredPermission`, `RequiredFeature`, `SampleResult`), `ReportQueryParameter` (Typ wie `QueryParameterTypes`,
 `SortOrder`) und `ReportQueryAssignment` (`TenantId` als Id, `Inheritable`, Vorgabe true). Das Schema steht in
-`modelBuilder.ConfigureReportQueries()` (läuft auch zur Design-Time). Migrationen folgen in eigenen Provider-Projekten.
+`modelBuilder.ConfigureReportQueries()` (läuft auch zur Design-Time). Migrationen liegen in eigenen Provider-Projekten (siehe 165.5).
 
 ### 165.2 Wer was sieht
 
@@ -12422,3 +12422,9 @@ Umwandlung, fehlendes Argument, Element in einer Schleife).
 Host: `services.AddDbContextFactory<ReportQueryContext>(…)` mit Provider und Migrations-Assembly,
 `services.AddReportQueries()` (optional eigene Quellen), `ITenantHierarchy` registriert (`AddTenantHierarchy`), und in der
 Registry des Designers `registry.UseReportQueries()`.
+
+Migrationen: `ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.SqlServer` bzw. `.PostgreSql` (Migration
+`InitialReportQueries`, Tabellen `ReportQueries`, `ReportQueryParameters`, `ReportQueryAssignments`). Der Host
+referenziert das passende Paket und setzt beim Provider `MigrationsAssembly(...)` auf dessen Assembly, etwa
+`UseNpgsql(cs, o => o.MigrationsAssembly("ITVComponents.WebCoreToolkit.EntityFramework.ReportQueries.PostgreSql"))`;
+angewendet wird wie gewohnt per `Database.Migrate()` oder Migrations-Bundle.
