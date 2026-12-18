@@ -12518,3 +12518,76 @@ gespeicherte Report-Queries mit Text-Argumenten (§165) und jeder Host, der Text
 Überladung mit `IDictionary<string, string>` war nie betroffen.
 
 Tests: `ReportQueries.Test/ReportQueryAdministrationTest.cs`.
+
+## 168. Erweiterungsfelder im Toolkit (Definition, Ablage, Katalog, Abfrage-Funktionen) — **additiv**
+
+Entitäten mit einer JSON-Spalte, deren Felder jeder Mandant selbst definiert (MiniStore: Kunden). Bisher lag das komplett im
+Host; jetzt liegen Modell, Prüfung, Ablage und die Abfrage-Funktionen im Toolkit. Diese Stufe bringt noch keine Oberfläche
+(Editor der Definition, Werte-Maske über `DeclaredFieldsForm`) und noch keine Anbindung an Query-Designer/Autocomplete.
+
+### 168.1 Bausteine
+
+- **Kern** (`ITVComponents.WebCoreToolkit.ExtensionFields`):
+  - `ExtensionFieldsDefinition` → Reiter → Gruppen → `ExtensionField`. Das JSON ist **dasselbe wie MiniStores
+    `CustomerFieldsDefinition`**, Enums als Namen. Bestehende Definitionen gelten ohne Datenmigration.
+  - `ExtensionFieldKind` / `ExtensionFieldPatternSyntax` haben dieselben Namen und Zahlenwerte wie `DeclaredFieldKind` /
+    `DeclaredFieldPatternSyntax`. Neue Arten kommen an beiden Stellen ans Ende; ein Test prüft die Gleichheit.
+  - `ExtensionFieldsValidator`: Feldname = Buchstabe + bis 39 Buchstaben/Ziffern/`_`, eindeutig. Auswahlen sind
+    vorhanden und eindeutig, Bereiche und Muster gültig. Gegen die geltende Definition gilt: kein Feld fehlt, keine Art
+    ändert sich (Felder werden nur `Retired`).
+  - `ExtensionFieldPattern`: die Muster-Logik. `DeclaredFieldPattern` (Blazor.MudBlazor) delegiert dorthin, das
+    Verhalten ist unverändert.
+  - `ExtensionFieldValues`: Werte lesen und schreiben (flaches JSON-Objekt, Texte invariant, Mehrfachauswahl als
+    JSON-Liste im Text).
+- **Ablage** `IExtensionFieldDefinitionStore`:
+  - Die Definition liegt als vererbbares JSON-TenantSetting unter dem Schlüssel der Registrierung.
+  - Es gilt die erste Definition vom Mandanten aufwärts. Das ist ein Türstopper, auch wenn sie kaputt ist (dann gilt
+    keine, mit Fehler im Log). Nicht vererbbare Zeilen von Vorfahren zählen nicht.
+  - `ExtensionFieldsOptions.StopBelowTenant` (z. B. der Betreiber) beendet die Suche darunter. Der Betreiber selbst
+    sieht nur seine eigene Definition.
+  - Gelesen wird nach Mandanten-Id ohne den Filter des Aufrufers: Der Besitzer einer Entität kann ein anderer Mandant
+    sein als der aktuelle.
+  - Gespeichert wird am aktuellen Mandanten über `IScopedSettingsProvider`, nur mit dem `WritePermission` der
+    Registrierung. Ohne Recht in der Registrierung ist die Definition über den Toolkit nicht änderbar.
+- **Katalog** `IExtensionFieldCatalog`: liefert die registrierten Entitäten (`For(type)` findet auch Proxies) und deren
+  Felder im Mandanten. Ausgemusterte Felder sind dabei und markiert; `ValueType` gibt den Lesetyp an. Grundlage für
+  Designer und Autocomplete.
+- **Neu im Kern-Vertrag** `ITenantSettingRows` (Configuration): rohe Setting-Zeilen nach Mandanten-Id. Wird von
+  `UseTenantSettings<TContext>` (flach und Baum) mitregistriert.
+- **Abfrage-Funktionen** `ITVComponents.EFRepo.ExtensionFields.ExtensionFieldFunctions`:
+  - `Text`, `Number` (decimal?), `Boolean` (bool?), `Date` (DateTime?), `HasChoice` (Mehrfachauswahl) und `ValuesText`
+    (alle Werte als ein Text, für die Volltextsuche; nur PostgreSQL).
+  - Übersetzt für PostgreSQL (`jsonb_extract_path_text`, `pg_input_is_valid` → **PostgreSQL ≥ 16**; Spalte `jsonb`,
+    `json` oder Text) und SQL Server (`ISJSON`/`JSON_VALUE`/`TRY_CONVERT`).
+  - Unpassende Werte und kaputtes JSON ergeben null bzw. false statt eines Abfragefehlers. Ohne Übersetzung (InMemory)
+    laufen sie im Speicher mit denselben Antworten.
+  - Ein konstanter Feldname muss gültig sein, sonst wird die Übersetzung verweigert: Er steht im JSON-Pfad.
+  - Auf SQL Server vergleicht `HasChoice` nach der Sortierung der Spalte (meist ohne Gross/klein).
+
+### 168.2 Was zu tun ist (nur wer Erweiterungsfelder nutzt)
+
+```csharp
+services.AddExtensionFields(o =>
+{
+    o.Entity<Customer>(c => c.CustomFields, "MyApp.CustomerFields", writePermission: "MyApp.Settings.Write");
+    o.StopBelowTenant = "Operator";            // optional
+});
+
+// im DbContext
+protected override void OnModelCreating(ModelBuilder modelBuilder)
+{
+    ...
+    modelBuilder.UseExtensionFieldFunctions(this);   // ändert weder Schema noch Snapshot
+}
+
+// in Abfragen
+db.Customers.Where(c => ExtensionFieldFunctions.Number(c.CustomFields, "Discount") > 5
+                     && ExtensionFieldFunctions.HasChoice(c.CustomFields, "Tags", "vip"));
+```
+
+Voraussetzungen: `UseTenantSettings<TContext>` (bringt `ITenantSettingRows`) und ein `IAllTenantsReader` für den Baum
+(`AddExtensionFields` registriert `AddTenantHierarchy`).
+
+Tests: `WebCoreToolkit.Tests/ExtensionFieldsTest.cs`, `EFRepo.Test/ExtensionFieldFunctionsTest.cs` (SQL-Text für beide
+Anbieter; auf SQL Server zusätzlich echte Ausführung gegen LocalDB, ohne LocalDB *inconclusive*; PostgreSQL ist nur am
+SQL-Text geprüft), `AdminViews.Test/ExtensionFieldKindParityTest.cs`.

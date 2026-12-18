@@ -1,12 +1,13 @@
 using System;
 using System.Text;
 using System.Text.RegularExpressions;
-using ITVComponents.Logging;
+using ITVComponents.WebCoreToolkit.ExtensionFields;
 
 namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
 {
     /// <summary>
-    /// Uebersetzt und prueft die Muster von <see cref="DeclaredField.Pattern"/>.
+    /// Uebersetzt und prueft die Muster von <see cref="DeclaredField.Pattern"/>. Die Logik liegt in
+    /// <see cref="ExtensionFieldPattern"/> (Toolkit-Kern), damit der Server Felddefinitionen gleich prueft wie die Maske.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -23,7 +24,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
     public static class DeclaredFieldPattern
     {
         /// <summary>Die Hoechstdauer eines einzelnen Vergleichs.</summary>
-        public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
+        public static readonly TimeSpan MatchTimeout = ExtensionFieldPattern.MatchTimeout;
 
         /// <summary>
         /// Uebersetzt ein Platzhalter-Muster (<see cref="DeclaredFieldPatternSyntax.Wildcard"/>) in einen
@@ -37,51 +38,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <returns>der regulaere Ausdruck, verankert mit <c>\A</c> und <c>\z</c></returns>
         public static string WildcardToRegex(string wildcard)
         {
-            ArgumentNullException.ThrowIfNull(wildcard);
-            var retVal = new StringBuilder(@"\A(?:");
-            for (int i = 0; i < wildcard.Length; i++)
-            {
-                char c = wildcard[i];
-                switch (c)
-                {
-                    case '\\':
-                        if (i + 1 < wildcard.Length)
-                        {
-                            i++;
-                            retVal.Append(Regex.Escape(wildcard[i].ToString()));
-                        }
-                        else
-                        {
-                            retVal.Append(@"\\");
-                        }
-
-                        break;
-                    case '*':
-                        // ".*.*" sagt dasselbe wie ".*", kostet aber beim Zuruecksetzen ein Vielfaches.
-                        while (i + 1 < wildcard.Length && wildcard[i + 1] == '*')
-                        {
-                            i++;
-                        }
-
-                        retVal.Append(".*");
-                        break;
-                    case '?':
-                        retVal.Append('.');
-                        break;
-                    case '#':
-                        retVal.Append("[0-9]");
-                        break;
-                    case '@':
-                        retVal.Append(@"[\p{L}0-9]");
-                        break;
-                    default:
-                        retVal.Append(Regex.Escape(c.ToString()));
-                        break;
-                }
-            }
-
-            retVal.Append(@")\z");
-            return retVal.ToString();
+            return ExtensionFieldPattern.WildcardToRegex(wildcard);
         }
 
         /// <summary>
@@ -93,17 +50,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <exception cref="ArgumentException">das Muster ist als regulaerer Ausdruck ungueltig</exception>
         public static Regex Create(string pattern, DeclaredFieldPatternSyntax syntax)
         {
-            ArgumentNullException.ThrowIfNull(pattern);
-            if (syntax == DeclaredFieldPatternSyntax.Regex)
-            {
-                // Zuerst fuer sich allein bauen: Erst eingepackt in "\A(?:...)\z" koennte ein Muster wie
-                // "a)(b" gueltig werden und etwas anderes bedeuten, als dasteht.
-                _ = new Regex(pattern, RegexOptions.CultureInvariant, MatchTimeout);
-                return new Regex($@"\A(?:{pattern})\z", RegexOptions.CultureInvariant, MatchTimeout);
-            }
-
-            return new Regex(WildcardToRegex(pattern),
-                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Singleline, MatchTimeout);
+            return ExtensionFieldPattern.Create(pattern, (ExtensionFieldPatternSyntax)syntax);
         }
 
         /// <summary>
@@ -116,21 +63,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <returns>ob das Muster gueltig ist</returns>
         public static bool TryCreate(string pattern, DeclaredFieldPatternSyntax syntax, out Regex? regex, out string? error)
         {
-            try
-            {
-                regex = Create(pattern, syntax);
-                error = null;
-                return true;
-            }
-            catch (ArgumentException ex)
-            {
-                // Die Antwort auf die gestellte Frage, kein Fehler dieser Klasse: Der Aufrufer bekommt den
-                // Grund und entscheidet, wie er ihn meldet. Deshalb nur als Bericht im Log.
-                LogEnvironment.LogEvent($"Validation pattern ({syntax}) '{pattern}' is invalid: {ex.Message}", LogSeverity.Report);
-                regex = null;
-                error = ex.Message;
-                return false;
-            }
+            return ExtensionFieldPattern.TryCreate(pattern, (ExtensionFieldPatternSyntax)syntax, out regex, out error);
         }
 
         /// <summary>
@@ -140,9 +73,7 @@ namespace ITVComponents.WebCoreToolkit.Blazor.SharedComponents
         /// <exception cref="RegexMatchTimeoutException">der Vergleich dauerte laenger als <see cref="MatchTimeout"/></exception>
         public static bool IsMatch(Regex regex, string value)
         {
-            ArgumentNullException.ThrowIfNull(regex);
-            ArgumentNullException.ThrowIfNull(value);
-            return regex.IsMatch(value.Normalize(NormalizationForm.FormC));
+            return ExtensionFieldPattern.IsMatch(regex, value);
         }
     }
 }

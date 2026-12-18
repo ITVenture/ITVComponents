@@ -58,4 +58,8 @@
       </Generator>
     </EmbeddedResource>
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ITVComponents.WebCoreToolkit.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -63,6 +63,8 @@ namespace ITVComponents.WebCoreToolkit.EntityFramework.TenantSecurity.Shared.Ext
         public static IServiceCollection UseTenantSettings<TContext>(this IServiceCollection services) where TContext : DbContext
         {
             var tff = typeof(TContext).FinalizeType(typeof(TenantSettingsProvider<,,,,,,,,,,>));
+            // the raw rows by tenant id, for services that must know where a setting is stored (extension fields)
+            services.TryAddScoped(typeof(ITenantSettingRows), typeof(TContext).FinalizeType(typeof(TenantSettingRows<,,,,,,,,,,>)));
             return services.AddScoped(typeof(IScopedSettingsProvider), tff);
         }
 
